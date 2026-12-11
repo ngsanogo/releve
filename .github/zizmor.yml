@@ -1,0 +1,6 @@
+# zizmor reads this file by itself (`make lint-repo`, CI's `repository` job).
+rules:
+  # zizmor asks for `$/.github/workflows/ci.yml`; actionlint 1.7.12 refuses that
+  # form and only knows `./.github/workflows/ci.yml`. Revisit when it learns it.
+  self-repository:
+    disable: true

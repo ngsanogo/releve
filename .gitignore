@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+.tox/
+.nox/
+.venv*/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.cache/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+htmlcov/
+*.log
+
+# Runtime data (never commit user data or secrets)
+*.db
+*.db-shm
+*.db-wal
+*.db.lock
+*.db.open.lock
+*.bak
+*.sqlite3
+*.sqlite
+config.yaml
+config.*.yaml
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.local-smoke/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

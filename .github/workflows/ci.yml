@@ -1,0 +1,233 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Python's version is not written in this file: uv installs the one
+# .python-version names — the Python the image runs. uv's own version is, on
+# every setup-uv step: it is mise.toml's; move them together.
+
+jobs:
+  lint:
+    name: lint · format · types
+    runs-on: ubuntu-latest
+    # GitHub's default is six hours. Every job below names its own bound.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - run: uv sync --frozen --no-build
+      - run: uv run --frozen --no-build ruff check src tests scripts custom_components tests_ha
+      - run: uv run --frozen --no-build ruff format --check src tests scripts custom_components tests_ha
+      - run: uv run --frozen --no-build mypy
+
+  test:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MQTT_TEST_BROKER: 127.0.0.1:1883
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start an MQTT broker
+        # The same image as the Makefile's MQTT_IMAGE (a test holds them equal).
+        run: docker run --detach --publish 127.0.0.1:1883:1883 eclipse-mosquitto:2.1.2-alpine@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408 mosquitto -c /mosquitto-no-auth.conf
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - run: uv sync --frozen --no-build
+      - run: uv run --frozen --no-build pytest --cov --cov-report=term-missing --cov-fail-under=90
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() }}
+        run: uv run --frozen --no-build coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+  home-assistant:
+    name: Home Assistant integration · hassfest · HACS · tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: hassfest
+        # Pin master tip, not tag 1.0.0 (that tag is the 2020 first commit and
+        # cannot find script.hassfest). Dependabot must not "upgrade" this.
+        uses: home-assistant/actions/hassfest@06749dd8c0b54f350bc69c8752456cee498808a3 # master, 2026-09-27
+      - name: HACS validation
+        uses: hacs/action@d556e736723344f83838d08488c983a15381059a # 22.5.0
+        with:
+          category: integration
+          # The domain is not in home-assistant/brands; everything else is checked.
+          ignore: brands
+          comment: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      # Its own environment: Home Assistant pins libraries releve also locks.
+      - run: |
+          uv venv "$RUNNER_TEMP/ha"
+          uv pip install --python "$RUNNER_TEMP/ha" -r tests_ha/requirements.txt
+      - name: Types (mypy strict, against homeassistant)
+        run: '"$RUNNER_TEMP/ha/bin/python" -m mypy --config-file tests_ha/mypy.ini custom_components/releve'
+      - name: Tests against the pinned Home Assistant
+        working-directory: tests_ha
+        run: '"$RUNNER_TEMP/ha/bin/python" -m pytest'
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+          enable-cache: true
+      - run: uv sync --frozen --no-build
+      - name: License allow-list on production dependencies
+        run: |
+          uv export --frozen --no-dev --no-emit-project --no-hashes \
+            | uv run --frozen --no-build python scripts/check_licenses.py
+      - name: Audit the locked production dependencies
+        run: |
+          uv export --frozen --no-dev --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uv run --frozen --no-build pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+
+  package:
+    name: wheel · clean install smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      - run: uv build
+      - name: Install the wheel alone and use it
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/config
+          XDG_STATE_HOME: ${{ runner.temp }}/state
+          RELEVE_GATEWAY__TOKEN: not-a-real-token
+        run: |
+          uv venv "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv" dist/releve-*.whl
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          releve version
+          python -m releve version
+          releve init
+          releve check
+          releve status
+          test -f "$XDG_STATE_HOME/releve/releve.db"
+          unzip -l dist/releve-*.whl | grep -E 'licenses/(LICENSE|NOTICE)$'
+
+  image:
+    name: image (amd64 + arm64) · container smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build both architectures
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Load the amd64 image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: releve:ci
+          cache-from: type=gha
+      - name: Serve with a configuration and wait until healthy
+        run: SMOKE_IMAGE=releve:ci ./scripts/smoke-image.sh
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # gitleaks at the version mise.toml names, verified against the checksum
+      # mise.lock holds: the same binary `make secrets` runs.
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.2"
+          install_args: gitleaks
+      - name: Scan the working tree and the history
+        run: gitleaks git --verbose --redact .
+
+  repository:
+    name: workflows · Dockerfile
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Versions and checksums from mise.toml and mise.lock, like `make lint-repo`.
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.10.2"
+          install_args: actionlint shellcheck zizmor hadolint
+      - name: actionlint (with shellcheck on every run step)
+        run: actionlint
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --no-progress .github/workflows
+      - name: hadolint
+        run: hadolint Dockerfile
+
+  # The one check the ruleset needs from this workflow: it passes only when
+  # every job above passed, so a new job never means a new required check.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [lint, test, home-assistant, audit, package, image, secrets, repository]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -eu
+          echo "lint test home-assistant audit package image secrets repository: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "a job ended $result" >&2
+              exit 1
+            fi
+          done

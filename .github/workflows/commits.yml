@@ -1,0 +1,55 @@
+name: Commits
+
+on:
+  pull_request:
+    # edited: a corrected title is checked again.
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  commits:
+    name: commits
+    # Dependabot's titles and messages are its own, some over 100 characters.
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Squash merging makes the title the commit's header on main.
+      - name: Pull request title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -eu
+          printf '%s\n' "$TITLE" > "$RUNNER_TEMP/pr-title"
+          sh scripts/validate-conventional-commit.sh "$RUNNER_TEMP/pr-title"
+
+      # Rebase merging keeps every commit, so each one is checked too.
+      - name: Every commit of the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          shas="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" \
+            --jq '.[] | select(.author.type != "Bot") | .sha')"
+          failed=0
+          for sha in $shas; do
+            gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq .commit.message > "$RUNNER_TEMP/message"
+            if ! sh scripts/validate-conventional-commit.sh "$RUNNER_TEMP/message"; then
+              echo "::error::commit $sha is not a Conventional Commit"
+              failed=1
+            fi
+          done
+          exit "$failed"

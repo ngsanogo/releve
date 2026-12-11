@@ -1,0 +1,38 @@
+# Install once: make setup (or: uv run pre-commit install --hook-types pre-commit --hook-types commit-msg)
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+
+  # Ruff runs from the lockfile, so pre-commit and CI can never disagree.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --frozen ruff format
+        language: system
+        types: [python]
+      - id: conventional-commit
+        name: conventional commit
+        entry: scripts/validate-conventional-commit.sh
+        language: script
+        stages: [commit-msg]
+
+  # Secrets never reach a public repository.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

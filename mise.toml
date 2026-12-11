@@ -1,0 +1,31 @@
+# Tool pins only: `mise install` after a clone and after this file changes. The
+# commands live in the Makefile (`make help`). Python is not here: uv installs
+# the one .python-version names.
+#
+# uv is the uv of the Dockerfile and CI (setup-uv's `version`); gitleaks is what
+# `make secrets` and CI scan with; actionlint, shellcheck, zizmor and hadolint
+# are what `make lint-repo` and CI's `repository` job run. Move the other
+# mentions of uv and gitleaks (Dockerfile, workflows, pyproject.toml's build
+# backend, .pre-commit-config.yaml) together with this file, then
+# `mise install && mise lock` (mise.lock holds the checksums for linux-arm64,
+# linux-x64 and macos-arm64). tests/test_pins.py holds the copies equal.
+#
+# pyproject.toml has no `[tool.uv] required-version` on purpose: Dependabot's uv
+# updater runs its own uv, and uv refuses any version but the required one.
+#
+# hadolint is GPL-3.0: a development tool, never part of what releve ships.
+
+# mise refuses to run below this version. CI's `jdx/mise-action` cannot read this
+# line, so each of its steps repeats the number (a test holds them to it).
+min_version = "2026.10.2"
+
+[tools]
+actionlint = "1.7.12"
+gitleaks = "8.30.1"
+hadolint = "2.15.1"
+shellcheck = "0.11.0"
+uv = "0.13.14"
+zizmor = "1.33.1"
+
+[settings]
+lockfile = true

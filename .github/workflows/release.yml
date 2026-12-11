@@ -1,0 +1,177 @@
+name: Release
+
+# Tag vX.Y.Z (or vX.Y.Z-rc.N for a pre-release) on main. Nothing is published
+# unless the full CI passes, the tag matches the project version, and the
+# tagged commit is on main. Run by hand (`gh workflow run release.yml`), it
+# rehearses everything a tag would do and publishes nothing.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A release must never overlap another, and a half-published one is worse
+# than a queued one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    # A reusable-workflow call cannot set timeout-minutes. ci.yml's jobs each set theirs.
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: tag matches the project version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tagged commit is on main
+        if: github.event_name == 'push'
+        run: |
+          set -eu
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "tag $GITHUB_REF_NAME is not on origin/main" >&2
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      # packaging comes from uv.lock, like everything else CI runs. No cache: a
+      # release reads nothing an earlier, less trusted run could have written.
+      - run: uv sync --frozen --no-build
+      - name: Compare as PEP 440 versions (v0.4.0-rc.1 is 0.4.0rc1)
+        if: github.event_name == 'push'
+        run: |
+          uv run --frozen --no-build python - <<'PY'
+          import os, subprocess
+          from packaging.version import Version
+          project = subprocess.check_output(["uv", "version", "--short"], text=True).strip()
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          if Version(tag) != Version(project):
+              raise SystemExit(f"tag {tag} does not match the project version {project}")
+          PY
+      - name: Rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "Rehearsal on ${GITHUB_SHA} - no tag, so no version check and nothing published."
+      # Checked here, before the image is pushed, so a missing section never
+      # leaves a published image without its release.
+      - name: The changelog has the notes
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          set -eu
+          tag="${TAG:-v$(uv version --short)}"
+          python3 scripts/release_notes.py "$tag"
+
+  image:
+    name: publish the image to GHCR
+    needs: [ci, version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      PUBLISH: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # `latest` only moves for final releases, never for pre-releases.
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - name: Build amd64 for Trivy
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: releve:release-scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # The runtime stage takes Debian's latest fixes: never from cache.
+          no-cache-filters: runtime
+      - name: Trivy before publish
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: releve:release-scan
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Build and push multi-arch
+        if: env.PUBLISH == 'true'
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          no-cache-filters: runtime
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUBLISH == 'true' && steps.build.outputs.digest != ''
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Smoke-test the image a rehearsal built
+        if: env.PUBLISH != 'true'
+        run: SMOKE_IMAGE=releve:release-scan ./scripts/smoke-image.sh
+
+  github-release:
+    name: GitHub release
+    needs: [image]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14"
+      - run: uv build
+      - name: Notes from CHANGELOG.md
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+      - name: Create the release with the wheel and the source archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=""
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --notes-file "$RUNNER_TEMP/notes.md" $prerelease
