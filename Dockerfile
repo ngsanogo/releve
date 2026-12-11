@@ -29,7 +29,7 @@ FROM base AS runtime
 LABEL org.opencontainers.image.title="releve" \
       org.opencontainers.image.description="Quota-aware local cache of French electricity meter readings, with MQTT and time-series exports" \
       org.opencontainers.image.source="https://github.com/ngsanogo/releve" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 
 # Debian publishes security fixes days before the python image is rebuilt with
 # them: take them here (a release builds this stage without cache). And releve

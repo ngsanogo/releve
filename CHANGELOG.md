@@ -4,13 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+Versions up to 0.5.1 were published under the Apache License 2.0, from a
+history that is not in this repository: their tags are not here, and their
+container images keep the licence their label names.
+
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-11
+## [0.5.2] - 2026-12-11
 
 ### Changed
+- releve is published under the MIT License, and this is the first version
+  under it. Nothing changes in what it does: 0.5.2 is 0.5.1 with its
+  dependencies updated.
 
-- Public tree re-published under the MIT License as a single initial commit.
+### Fixed
+- The container image names its licence correctly: its
+  `org.opencontainers.image.licenses` label said Apache-2.0 where the project
+  and the `LICENSE` file inside the image say MIT.
+- The install commands of the README and the example `docker-compose.yaml`
+  name a version that exists at this address. They pinned `v0.5.1`, which has
+  no tag here.
 
 ## [0.5.1] - 2026-12-11
 
@@ -341,11 +354,5 @@ First release.
 - One-way import of databases in the earlier SQLAlchemy layout, with a backup.
 - Container image for amd64 and arm64.
 
-[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.3.4...HEAD
-[0.3.4]: https://github.com/ngsanogo/releve/compare/v0.3.3...v0.3.4
-[0.3.3]: https://github.com/ngsanogo/releve/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/ngsanogo/releve/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/ngsanogo/releve/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/ngsanogo/releve/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/ngsanogo/releve/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/ngsanogo/releve/releases/tag/v0.1.0
+[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/ngsanogo/releve/releases/tag/v0.5.2

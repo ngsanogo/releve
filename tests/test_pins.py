@@ -122,3 +122,11 @@ def test_every_base_image_is_one_dependabot_can_update() -> None:
 def test_mqtt_broker_image_is_shared() -> None:
     images = _mqtt_images()
     assert len(images) == 1, images
+
+
+def test_the_image_names_the_project_s_licence() -> None:
+    """The label is a copy of pyproject's `license`: a relicensing must move both."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    labels = re.findall(r'org\.opencontainers\.image\.licenses="([^"]+)"', text)
+    assert labels == [project["license"]]
