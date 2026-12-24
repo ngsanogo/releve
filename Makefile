@@ -12,6 +12,8 @@ SHELL := /bin/bash
 # own versions of libraries this project also locks. Hence a second environment,
 # built from tests_ha/requirements.txt and never from uv.lock, on the one Python
 # this repository names: .python-version, which uv reads by itself.
+# scripts/ha-env.sh builds it, here and in CI, held to the constraints Home
+# Assistant ships: the libraries below the ones it pins would float otherwise.
 HA_VENV    := .venv-ha
 
 # The MQTT exporter's integration test needs a broker, and skips itself without
@@ -35,8 +37,7 @@ help: ## Show this help
 
 setup: ## Once after a clone: dependencies, the Home Assistant environment, the hooks
 	uv sync --frozen
-	uv venv --allow-existing $(HA_VENV)
-	uv pip install --quiet --python $(HA_VENV) -r tests_ha/requirements.txt
+	./scripts/ha-env.sh $(HA_VENV)
 	uv run pre-commit install -t pre-commit -t commit-msg
 	@echo "✔ ready — 'make check' runs CI's lint, test, home-assistant and audit jobs."
 
@@ -69,8 +70,7 @@ test: ## pytest with coverage (90% floor), against a throwaway MQTT broker
 # they are NOT run here, and that is the whole difference between this target
 # and that job.
 test-ha: ## The integration against the pinned Home Assistant core: types, then tests
-	@uv venv --quiet --allow-existing $(HA_VENV)
-	@uv pip install --quiet --python $(HA_VENV) -r tests_ha/requirements.txt
+	@./scripts/ha-env.sh $(HA_VENV)
 	$(CURDIR)/$(HA_VENV)/bin/python -m mypy --config-file tests_ha/mypy.ini custom_components/releve
 	cd tests_ha && $(CURDIR)/$(HA_VENV)/bin/python -m pytest -q
 

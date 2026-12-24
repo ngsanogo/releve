@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from importlib import metadata
+from pathlib import Path
 from typing import Any
 
+import homeassistant
 import pytest
+from packaging.requirements import Requirement
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 URL = "http://releve.test:8080"
@@ -37,6 +41,46 @@ GRID: dict[str, Any] = {
 }
 
 type Serve = Callable[..., None]
+
+
+def drifted_from_home_assistant() -> list[str]:
+    """Installed packages at a version Home Assistant's own constraints refuse.
+
+    Home Assistant pins the libraries it imports, not the ones those import.
+    `scripts/ha-env.sh` holds the environment to the constraints Home Assistant
+    ships in its wheel; an environment built without them floats.
+    """
+    constraints = Path(homeassistant.__file__).with_name("package_constraints.txt")
+    drifted = []
+    for line in constraints.read_text(encoding="utf-8").splitlines():
+        text = line.split("#", 1)[0].strip()
+        if not text:
+            continue
+        wanted = Requirement(text)
+        if wanted.marker is not None and not wanted.marker.evaluate():
+            continue
+        try:
+            installed = metadata.version(wanted.name)
+        except metadata.PackageNotFoundError:
+            continue  # a constraint binds only what is installed
+        if not wanted.specifier.contains(installed, prereleases=True):
+            drifted.append(f"{wanted.name} {installed} (Home Assistant: {wanted.specifier})")
+    return drifted
+
+
+def pytest_sessionstart() -> None:
+    """Refuse an environment that is not the Home Assistant these tests name.
+
+    Before the first fixture: on 2026-12-24 a floating habluetooth 10, under a
+    core that runs 7.2.1, failed every test inside the test package's fixtures.
+    """
+    drifted = drifted_from_home_assistant()
+    if drifted:
+        pytest.exit(
+            "this environment is not Home Assistant's (`make test-ha` builds it, with "
+            "scripts/ha-env.sh): " + ", ".join(drifted),
+            returncode=pytest.ExitCode.USAGE_ERROR,
+        )
 
 
 @pytest.fixture

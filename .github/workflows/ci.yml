@@ -83,9 +83,9 @@ jobs:
           version: "0.13.14"
           enable-cache: true
       # Its own environment: Home Assistant pins libraries releve also locks.
-      - run: |
-          uv venv "$RUNNER_TEMP/ha"
-          uv pip install --python "$RUNNER_TEMP/ha" -r tests_ha/requirements.txt
+      # Built as `make test-ha` builds it, under Home Assistant's constraints.
+      - name: The Home Assistant environment
+        run: ./scripts/ha-env.sh "$RUNNER_TEMP/ha"
       - name: Types (mypy strict, against homeassistant)
         run: '"$RUNNER_TEMP/ha/bin/python" -m mypy --config-file tests_ha/mypy.ini custom_components/releve'
       - name: Tests against the pinned Home Assistant
