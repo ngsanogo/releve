@@ -10,6 +10,21 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+### Fixed
+- V2: a load-curve day Enedis has not published yet is awaited, no longer a
+  failure. The gateway relays Enedis' 404 as `ENEDIS_ERROR`, so each pass
+  before the morning's publication was journaled as failed (`the gateway
+  answered ENEDIS_ERROR`), warned about in the log and shown by `releve
+  status` and the Home Assistant integration, night after night. Such a pass
+  is now a success that says `not published yet`; a day still missing two days
+  later is reported as owed, as on V1.
+- V2: a period Enedis refuses for good — before the load curve was collected
+  (`ADAM-ERR0191`), beyond the history it keeps (`ADAM-DC-0016`) — and a range
+  it holds nothing for are asked once, then recorded as confirmed gaps. Relayed
+  as `ENEDIS_ERROR` too, they were asked again at every pass, each one a
+  failure spending the daily budget, for as long as they stayed in the history
+  window.
+
 ## [0.6.0] - 2026-12-24
 
 ### Changed

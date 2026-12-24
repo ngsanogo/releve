@@ -27,6 +27,11 @@ What differs from V1, read in the gateway's source (release 2.35.2):
   the governor's `account` bucket, shared by every usage point. Tempo, prices,
   the PDL list and cache deletion are not counted upstream — they still pass
   the governor;
+* whatever Enedis answered for the ranges the gateway asked it comes back as
+  one `ENEDIS_ERROR`, told apart by its message alone (release 2.64.2): Enedis'
+  404 for a range it has nothing for — every night, until it publishes
+  yesterday's load curve — and its refusal of a period are answers, read as
+  V1's 404 and 400 are; anything else is a failure, asked again;
 * the gateway's messages stay out of errors, the journal and logs: they may
   echo personal data. Only its codes, and Enedis' (`ADAM-…`), are repeated.
 
@@ -110,6 +115,14 @@ _BEFORE_ACTIVATION = "ADAM-ERR0123"  # Enedis: the period starts before the mete
 _WINDOW_CODES = frozenset(
     {"DATE_TOO_OLD", "INVALID_DATE", "INVALID_DATE_FORMAT", "INVALID_DATE_RANGE"}
 )
+# What Enedis answered for one range of an `ENEDIS_ERROR`, read at the start of its reason.
+# A period it refuses: before the meter's activation, no load curve collected then, beyond
+# the history it keeps (one refusal under two codes).
+_PERIOD_REFUSED = re.compile(r"ADAM-(?:ERR0123|ERR0191|DC-0016|ERR0125)\b")
+# Its 404 for a range it has nothing for: its own body (observed live), the code of the
+# APIs it retired, httpx's wording when the body cannot be read.
+_NOTHING_FOUND = re.compile(r"Not Found:|no_data_found:|Client error '404 Not Found'")
+_ASKED_ENEDIS = re.compile(r"\AFailed to fetch \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}: ")
 _ENEDIS_CODE = re.compile(r"ADAM-[A-Z]{2,4}-?\d{3,5}")
 _STEP = re.compile(r"PT(\d{1,3})([HM])")
 # A Tempo season runs from 1 September to 31 August: 22 red days, 43 white, the rest blue.
@@ -419,10 +432,10 @@ class GatewayV2Client:
     ) -> GatewayError:
         """The typed error of a failed answer, after blocking a bucket if it must wait."""
         code = _code(error)
-        message = str(error.get("message") or "")
         # The message stays out of errors and logs alike: it may echo personal data.
         log.debug("%s: %s%s", endpoint, code, _enedis_codes(error))
-        before_activation = _BEFORE_ACTIVATION in (code, message[: len(_BEFORE_ACTIVATION)])
+        if code == "ENEDIS_ERROR":
+            return _relayed(endpoint, str(error.get("message") or ""))
         if code == "RATE_LIMIT_EXCEEDED":
             return self._quota_spent(quota, endpoint)
         if code == "ENEDIS_RATE_LIMITED":
@@ -438,9 +451,8 @@ class GatewayV2Client:
             )
         if code == "NO_DATA":
             return NotFoundError(f"{endpoint}: the gateway holds nothing for it (NO_DATA)")
-        if code in _WINDOW_CODES or before_activation:
-            shown = _BEFORE_ACTIVATION if before_activation else code
-            return WindowRejectedError(f"{endpoint}: the gateway refused the window ({shown})")
+        if code in _WINDOW_CODES or code == _BEFORE_ACTIVATION:
+            return WindowRejectedError(f"{endpoint}: the gateway refused the window ({code})")
         if code == "ENEDIS_UNAVAILABLE":
             return GatewayError(f"{endpoint}: Enedis is unavailable (ENEDIS_UNAVAILABLE)")
         return GatewayError(f"{endpoint}: the gateway answered {code}")
@@ -456,6 +468,28 @@ class GatewayV2Client:
         until = next_utc_midnight(self._clock())
         self._governor.block(bucket, until, "the gateway's daily quota is spent")
         return GatewayQuotaSpentError(f"{endpoint}: the gateway's daily quota is spent", until)
+
+
+def _relayed(endpoint: str, message: str) -> GatewayError:
+    """The typed error of an `ENEDIS_ERROR`: what Enedis answered, if every range got an answer.
+
+    The gateway names each range Enedis failed, `; ` between them: `Failed to fetch
+    <start> to <end>: <reason>` when it asked, `<reason> for <start> to <end>` for a
+    refusal it remembers. A period Enedis refuses and a range it has nothing for are
+    answers — observed live: its 404 every night, until yesterday's load curve is
+    published. One range that failed any other way, and the window is to ask again.
+    """
+    reasons = [_ASKED_ENEDIS.sub("", part) for part in message.split("; ")]
+    refused = [_PERIOD_REFUSED.match(reason) for reason in reasons]
+    if not all(
+        refusal or _NOTHING_FOUND.match(reason)
+        for refusal, reason in zip(refused, reasons, strict=True)
+    ):
+        return GatewayError(f"{endpoint}: the gateway answered ENEDIS_ERROR")
+    refusal = next(filter(None, refused), None)
+    if refusal is not None:
+        return WindowRejectedError(f"{endpoint}: Enedis refused the window ({refusal.group()})")
+    return NotFoundError(f"{endpoint}: Enedis holds nothing for it (404)")
 
 
 def _enedis_codes(error: dict[str, Any]) -> str:

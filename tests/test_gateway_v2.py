@@ -10,14 +10,15 @@ import logging
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 
 from releve.clock import next_utc_midnight
-from releve.config import GATEWAY_V1_URL, GATEWAY_V2_URL, GatewaySettings
-from releve.domain import CacheResource, Direction, Period, TempoColor
+from releve.config import GATEWAY_V1_URL, GATEWAY_V2_URL, GatewaySettings, Settings
+from releve.domain import CacheResource, Dataset, Direction, Period, TempoColor
 from releve.errors import (
     AuthError,
     GatewayError,
@@ -32,12 +33,14 @@ from releve.gateway import GatewayClient
 from releve.gateway_v2 import GatewayV2Client, open_gateway
 from releve.quota import ACCOUNT_BUCKET, RTE_BUCKET, QuotaGovernor
 from releve.store import Store
-from tests.conftest import NOW, OTHER_PDL, PDL, FrozenClock
-from tests.fakes import HttpDouble
+from releve.sync import backlog, run_pass
+from tests.conftest import NOW, OTHER_PDL, PDL, FrozenClock, make_settings
+from tests.fakes import HttpDouble, curve_of
 
 BASE = "https://gateway.test/api"
 C, P = Direction.CONSUMPTION, Direction.PRODUCTION
 START, END = date(2026, 9, 8), date(2026, 9, 11)
+TODAY = date(2026, 9, 12)
 DAILY = f"/api/enedis/consumption/daily/{PDL}"
 CURVE = f"/api/enedis/consumption/detail/{PDL}"
 
@@ -374,6 +377,157 @@ def test_failures_in_the_envelope_are_typed(
     if error is GatewayError:
         assert type(raised.value) is GatewayError
     assert "Dupont" not in str(raised.value)  # the gateway's messages may echo personal data
+
+
+# What Enedis answers for a range it has nothing for, as the gateway words it: Enedis' own
+# 404 body (observed live), httpx's wording when that body is unreadable, the code of the
+# APIs Enedis retired.
+NOTHING_FOUND = "Not Found: La sous-ressource demandée n existe pas."
+NOTHING_FOUND_BARE = (
+    "Client error '404 Not Found' for url 'https://enedis.test/mesure_synchrone_auto/v2/"
+    f"courbe_de_charge_consommation?pointId={PDL}'\n"
+    "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+)
+NOTHING_FOUND_BEFORE_2026 = "no_data_found: no measure found for this usage point"
+NOT_COLLECTED = "ADAM-ERR0191: no service subscribed by Jean Dupont for the period"
+BEYOND_HISTORY = "ADAM-DC-0016: The start date must be greater than the history deadline."
+BROKEN = "Server error '500 Internal Server Error' for url 'https://enedis.test/Not Found'"
+
+
+def fetching(reason: str, start: str = "2026-09-08", end: str = "2026-09-11") -> str:
+    """One range Enedis failed, as the gateway reports it in an `ENEDIS_ERROR`."""
+    return f"Failed to fetch {start} to {end}: {reason}"
+
+
+def remembered(reason: str, start: str = "2026-09-08", end: str = "2026-09-11") -> str:
+    """One range the gateway does not ask Enedis for again: it remembers the refusal."""
+    return f"{reason} for {start} to {end}"
+
+
+@pytest.mark.parametrize(
+    ("message", "error", "fragment"),
+    [
+        (fetching(NOTHING_FOUND), NotFoundError, "Enedis holds nothing"),
+        (fetching(NOTHING_FOUND_BARE), NotFoundError, "Enedis holds nothing"),
+        (fetching(NOTHING_FOUND_BEFORE_2026), NotFoundError, "Enedis holds nothing"),
+        (NOTHING_FOUND, NotFoundError, "Enedis holds nothing"),  # a route asked past the cache
+        (
+            "; ".join(
+                [
+                    fetching(NOTHING_FOUND, "2026-09-08", "2026-09-09"),
+                    fetching(NOTHING_FOUND_BARE, "2026-09-10", "2026-09-11"),
+                ]
+            ),
+            NotFoundError,
+            "Enedis holds nothing",
+        ),
+        (fetching(NOT_COLLECTED), WindowRejectedError, "ADAM-ERR0191"),
+        (remembered(NOT_COLLECTED), WindowRejectedError, "ADAM-ERR0191"),
+        (fetching(BEYOND_HISTORY), WindowRejectedError, "ADAM-DC-0016"),
+        (fetching("ADAM-ERR0125: start before the history"), WindowRejectedError, "ADAM-ERR0125"),
+        (remembered("ADAM-ERR0123"), WindowRejectedError, "ADAM-ERR0123"),
+        (
+            "; ".join(
+                [
+                    remembered(NOT_COLLECTED, "2026-09-08", "2026-09-10"),
+                    fetching(NOTHING_FOUND, "2026-09-10", "2026-09-11"),
+                ]
+            ),
+            WindowRejectedError,
+            "ADAM-ERR0191",
+        ),
+        # One range that failed for another reason, and nothing can be said of the window.
+        (fetching(BROKEN), GatewayError, "ENEDIS_ERROR"),
+        (
+            "; ".join(
+                [
+                    fetching(NOTHING_FOUND, "2026-09-08", "2026-09-09"),
+                    fetching(BROKEN, "2026-09-10", "2026-09-11"),
+                ]
+            ),
+            GatewayError,
+            "ENEDIS_ERROR",
+        ),
+        (
+            "; ".join(
+                [
+                    remembered(NOT_COLLECTED, "2026-09-08", "2026-09-10"),
+                    fetching(BROKEN, "2026-09-10", "2026-09-11"),
+                ]
+            ),
+            GatewayError,
+            "ENEDIS_ERROR",
+        ),
+        (fetching("ADAM-ERR0061: Jean Dupont is not authorised"), GatewayError, "ENEDIS_ERROR"),
+        ("the usage point was Not Found: ADAM-ERR0191", GatewayError, "ENEDIS_ERROR"),
+        ("", GatewayError, "ENEDIS_ERROR"),
+    ],
+)
+def test_an_enedis_answer_the_gateway_relays_as_an_error_is_read_for_what_it_says(
+    mock: HttpDouble,
+    client: GatewayV2Client,
+    message: str,
+    error: type[GatewayError],
+    fragment: str,
+) -> None:
+    """The gateway wraps whatever Enedis answered for the ranges it asked in one
+    `ENEDIS_ERROR`. Observed live: every night, until Enedis publishes yesterday's load
+    curve, its 404 came back so and was journaled as a failure. Nothing found and a period
+    Enedis refuses are answers; only a range that failed otherwise makes it a failure."""
+    mock.on(CURVE, json=failed("ENEDIS_ERROR", message))
+
+    with pytest.raises(error, match=fragment) as raised:
+        client.load_curve(PDL, C, START, END)
+
+    assert type(raised.value) is error
+    assert "Dupont" not in str(raised.value)
+
+
+def curve_only(database: Path, history_days: int) -> Settings:
+    usage_point = {"id": PDL, "consumption": False, "consumption_detail": True, "contract": False}
+    return make_settings(database, usage_points=[usage_point], sync={"history_days": history_days})
+
+
+def test_a_pass_before_enedis_publishes_yesterdays_curve_awaits_it(
+    mock: HttpDouble, client: GatewayV2Client, database: Path, store: Store, clock: FrozenClock
+) -> None:
+    """Observed live, 2026-12-18 to 24: the passes of 00:08 and 04:08 each journaled a
+    failure, `the gateway answered ENEDIS_ERROR`; the one of 08:08 brought the day."""
+    run = store.start_run(NOW)
+    for age in range(2, 15):
+        store.upsert_curve(run, curve_of(PDL, C, TODAY - timedelta(days=age)))
+    yesterday = TODAY - timedelta(days=1)
+    mock.on("/api/pdl", json=ok([pdl_entry()]))
+    mock.on(CURVE, json=failed("ENEDIS_ERROR", fetching(NOTHING_FOUND, str(yesterday), str(TODAY))))
+
+    (outcome,) = run_pass(curve_only(database, 14), client, store, [], clock).outcomes
+
+    assert outcome.ok
+    assert outcome.detail == "consent ok, curve_consumption +0 (not published yet)"
+    assert backlog(store, PDL, Dataset.CURVE_CONSUMPTION, 14, TODAY) == [yesterday]
+
+
+def test_a_period_enedis_collected_no_curve_for_is_asked_once(
+    mock: HttpDouble, client: GatewayV2Client, database: Path, store: Store, clock: FrozenClock
+) -> None:
+    """A load curve is collected from the day its owner asked Enedis for it. The weeks
+    before are refused for good: taken as an unknown failure, they were asked again at
+    every pass, each one a failure, for as long as they stayed in the history window."""
+    run = store.start_run(NOW)
+    for age in range(1, 8):
+        store.upsert_curve(run, curve_of(PDL, C, TODAY - timedelta(days=age)))
+    before = {TODAY - timedelta(days=age) for age in range(8, 22)}
+    mock.on("/api/pdl", json=ok([pdl_entry()]))
+    mock.on(CURVE, json=failed("ENEDIS_ERROR", remembered(NOT_COLLECTED)))
+    settings = curve_only(database, 21)
+
+    (first,) = run_pass(settings, client, store, [], clock).outcomes
+    (second,) = run_pass(settings, client, store, [], clock).outcomes
+
+    assert first.ok
+    assert second.detail == "nothing to fetch"
+    assert mock.calls(CURVE) == 2  # two weeks, once each
+    assert store.confirmed_gaps(PDL, Dataset.CURVE_CONSUMPTION, date.min, date.max) == before
 
 
 @pytest.mark.parametrize(
