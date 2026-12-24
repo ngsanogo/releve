@@ -189,7 +189,7 @@ def sync_rte(gateway: Gateway, store: Store, today: date, clock: Clock = utc_now
             store.upsert_tempo_prices(prices, at=now)
             detail += f", season + {len(prices)} prices"
     except GatewayError as exc:
-        return Outcome(RTE_BUCKET, False, str(exc), _lifts_at(exc))
+        return Outcome(RTE_BUCKET, False, _said(exc, RTE_BUCKET), _lifts_at(exc))
     return Outcome(RTE_BUCKET, True, detail)
 
 
@@ -218,7 +218,7 @@ def sync_usage_point(
         consent = gateway.valid_access(usage_point.id)
         store.upsert_consent(consent, at=now)
     except GatewayError as exc:
-        return Outcome(usage_point.id, False, str(exc), _lifts_at(exc))
+        return Outcome(usage_point.id, False, _said(exc, usage_point.id), _lifts_at(exc))
     if not consent.granted:
         reason = consent.information or ("banned" if consent.banned else "consent invalid")
         return Outcome(usage_point.id, False, f"consent refused: {reason}")
@@ -229,7 +229,7 @@ def sync_usage_point(
         refreshed, problems = sync_customer(usage_point, customer_due, gateway, store, now)
         changes.extend(refreshed)
     except (RetryLaterError, AuthError, GatewayUnreachableError) as exc:
-        problems.append(str(exc))
+        problems.append(_said(exc, usage_point.id))
         detail = "; ".join(filter(None, [", ".join(changes), *problems]))
         return Outcome(usage_point.id, False, detail, _lifts_at(exc))
 
@@ -246,7 +246,7 @@ def sync_usage_point(
         if fetched.changed or fetched.problem is None:
             changes.append(f"{dataset} {fetched}")
         if fetched.problem is not None:
-            problems.append(str(fetched.problem))
+            problems.append(_said(fetched.problem, usage_point.id))
             if isinstance(fetched.problem, _STOPS_THE_USAGE_POINT):
                 retry_at = _lifts_at(fetched.problem)
                 break  # nothing more can be asked for this usage point right now
@@ -257,6 +257,12 @@ def sync_usage_point(
 def _lifts_at(error: GatewayError) -> datetime | None:
     """When a call may go out again after `error`, for a refusal that ends."""
     return error.retry_at if isinstance(error, RetryLaterError) else None
+
+
+def _said(error: GatewayError, subject: str) -> str:
+    """What `error` says, for an outcome filed under `subject`: the governor's refusal
+    leads with its bucket, and that is the subject, named already."""
+    return str(error).removeprefix(f"{subject}: ")
 
 
 def due_customer_resources(

@@ -474,6 +474,20 @@ def test_a_failing_customer_resource_is_asked_again_a_day_later_not_every_pass(
     assert store.identity(PDL) is not None
 
 
+def test_a_local_refusal_names_its_subject_once(
+    database: Path, store: Store, clock: FrozenClock
+) -> None:
+    """Observed live: `<pdl>: <pdl>: throttled upstream on …`. The governor's refusal leads
+    with its bucket — the very subject the journal and the log file the outcome under."""
+    governor = QuotaGovernor(store, daily_budget=1, clock=clock)
+    settings = make_settings(database, sync={"history_days": 2, "rte_signals": True})
+
+    rte, usage_point = run_pass(settings, gateway_for(governor, clock), store, [], clock).outcomes
+
+    assert rte.detail.startswith("daily budget spent (1/1); next call allowed at ")
+    assert usage_point.detail.startswith("consent ok; daily budget spent (1/1); next call ")
+
+
 def test_a_quota_refusal_is_not_recorded_against_a_customer_resource(
     database: Path, store: Store, clock: FrozenClock
 ) -> None:

@@ -24,6 +24,9 @@ container images keep the licence their label names.
   as `ENEDIS_ERROR` too, they were asked again at every pass, each one a
   failure spending the daily budget, for as long as they stayed in the history
   window.
+- A refusal by releve's own quota (a spent budget, a block still running) named
+  its usage point twice in the log, the journal and `releve sync`:
+  `<pdl>: <pdl>: throttled upstream on …`. It is named once.
 
 ## [0.6.0] - 2026-12-24
 
