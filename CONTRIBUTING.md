@@ -90,4 +90,6 @@ add a runtime dependency:
    (`[Unreleased]` for a pre-release).
 4. `gh workflow run security.yml` scans the image just published. The same
    scan runs every day: when it turns red, Debian has fixed a package the
-   published image still carries, and a patch release rebuilds it.
+   published image still carries, and a patch release rebuilds it. A daily
+   scan that fails opens an issue; the first scan that passes again, this one
+   included, closes it.
