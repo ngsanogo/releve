@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -16,8 +18,8 @@ from releve.clock import (
     to_unix,
 )
 from releve.domain import Direction, LoadCurvePoint, PowerPeak
-from releve.scheduler import Scheduler
-from tests.conftest import PDL, FrozenClock
+from releve.scheduler import RESUME_MARGIN, Scheduler
+from tests.conftest import NOW, PDL, FrozenClock
 
 
 def test_the_loop_runs_repeatedly_and_survives_a_crash(caplog: pytest.LogCaptureFixture) -> None:
@@ -54,6 +56,68 @@ def test_health_means_alive_and_not_overdue(clock: FrozenClock) -> None:
     finally:
         scheduler.stop()
     assert not scheduler.is_healthy()
+
+
+def soon(condition: Callable[[], bool]) -> bool:
+    """Whether `condition` holds within a few seconds: the loop runs on its own thread."""
+    deadline = time.monotonic() + 5
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.005)
+    return True
+
+
+def test_a_refusal_lifting_before_the_next_pass_brings_a_pass_then(clock: FrozenClock) -> None:
+    passes: list[datetime] = []
+
+    def job() -> datetime:
+        passes.append(clock())
+        return NOW + timedelta(minutes=30)  # throttled until then
+
+    scheduler = Scheduler(job, timedelta(hours=4), first_delay=timedelta(0), clock=clock)
+    scheduler.start()
+    try:
+        assert soon(lambda: scheduler.next_pass_at == NOW + timedelta(minutes=30) + RESUME_MARGIN)
+    finally:
+        scheduler.stop()
+    assert passes == [NOW]
+
+
+@pytest.mark.parametrize("lifts_at", [None, NOW + timedelta(hours=4)])
+def test_a_refusal_lifting_by_the_next_pass_changes_nothing(
+    clock: FrozenClock, lifts_at: datetime | None
+) -> None:
+    passes: list[datetime] = []
+
+    def job() -> datetime | None:
+        passes.append(clock())
+        return lifts_at
+
+    scheduler = Scheduler(job, timedelta(hours=4), first_delay=timedelta(0), clock=clock)
+    scheduler.start()
+    try:
+        assert soon(lambda: scheduler.next_pass_at == NOW + timedelta(hours=4))
+    finally:
+        scheduler.stop()
+    assert passes == [NOW]
+
+
+def test_one_pass_at_most_runs_between_two_scheduled_ones(clock: FrozenClock) -> None:
+    passes: list[datetime] = []
+
+    def job() -> datetime:
+        passes.append(clock())
+        return clock() - timedelta(hours=1)  # every pass meets a refusal already lifted
+
+    scheduler = Scheduler(job, timedelta(hours=4), first_delay=timedelta(0), clock=clock)
+    scheduler.start()
+    try:
+        assert soon(lambda: len(passes) == 2)
+        assert soon(lambda: scheduler.next_pass_at == NOW + timedelta(hours=4))
+    finally:
+        scheduler.stop()
+    assert passes == [NOW, NOW]  # the scheduled pass is the next one, not a third in between
 
 
 def test_paris_days_have_23_24_or_25_hours() -> None:

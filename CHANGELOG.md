@@ -10,6 +10,14 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+### Changed
+- `releve serve` no longer waits for its next scheduled pass after a throttle.
+  When the earliest refusal a pass met (a throttle, a spent quota) lifts before
+  that pass, one pass runs a minute after it lifts, then the schedule resumes:
+  V2 throttles the load curve for minutes at a time, and its days waited
+  `interval_hours` (4 h by default). Never more than one pass between two
+  scheduled ones, whatever it meets.
+
 ## [0.5.3] - 2026-12-24
 
 ### Fixed

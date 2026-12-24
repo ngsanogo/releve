@@ -34,7 +34,10 @@ flowchart LR
 - **The quota is never overspent.** Each gateway call is reserved in the
   database before it is sent, in the same transaction that checks the daily
   budget — even when a manual `sync` and the daemon run at the same time. An
-  upstream throttle becomes a persisted block; nothing retries in a loop.
+  upstream throttle becomes a persisted block; nothing retries in a loop. When
+  a block lifts before the next scheduled pass, the daemon runs one pass a
+  minute after it — one, whatever that pass meets — so a throttle of a few
+  minutes no longer holds the days back for hours.
 - **The history stays complete.** Each pass fetches every missing day of the
   history window, newest first. The window starts no earlier than the
   contract's last activation: what came before belongs to the previous holder. A day still empty a week later is recorded as a
