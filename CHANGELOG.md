@@ -10,6 +10,10 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+### Fixed
+- V2: an offer flagged inactive as `0`, `"0"` or `"false"` — spellings the
+  gateway's other flags take — is never taken for the Tempo offer in force.
+
 ## [0.5.2] - 2026-12-11
 
 ### Changed

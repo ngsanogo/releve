@@ -723,7 +723,8 @@ def _provider_id(payload: Any, name: str, path: str) -> str:
 
 def _start_in_force(offer: dict[str, Any], path: str, now: datetime) -> datetime | None:
     """When an offer in force at `now` started; None if inactive, coming or ended."""
-    if offer.get("is_active") is False:
+    active = offer.get("is_active")
+    if active is not None and not _flag(active, path, "is_active"):  # absent: active
         return None
     start = _optional_datetime(offer.get("valid_from"), path, "valid_from") or _EPOCH
     end = _optional_datetime(offer.get("valid_to"), path, "valid_to")
