@@ -88,3 +88,6 @@ add a runtime dependency:
    with Trivy, publishes the multi-arch image to GHCR, and opens the GitHub
    release with the `## [X.Y.Z]` section of `CHANGELOG.md` as its notes
    (`[Unreleased]` for a pre-release).
+4. `gh workflow run security.yml` scans the image just published. The same
+   scan runs every day: when it turns red, Debian has fixed a package the
+   published image still carries, and a patch release rebuilds it.
