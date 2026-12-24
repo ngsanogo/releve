@@ -60,7 +60,7 @@ workflows, pre-commit), then `uv lock` / `mise lock` as needed. Do not add
 | `tests/` | Unit and integration tests (90% coverage floor) |
 | `tests_ha/` | HA-core environment for the custom component |
 | `custom_components/releve/` | HACS integration |
-| `scripts/` | Checks shared by CI and the Makefile (commits, licenses, release notes, image smoke, the Home Assistant environment) |
+| `scripts/` | Checks shared by CI and the Makefile (commits, licenses, release notes, image smoke, the Home Assistant environment, the issue of a failing image scan) |
 | `docs/` | Architecture notes |
 
 Domain types live in `domain.py`, `config.py` and `errors.py`.

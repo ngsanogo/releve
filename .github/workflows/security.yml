@@ -4,7 +4,8 @@ name: Security
 # (OS packages and Python libraries): pip-audit does not see the Debian
 # base. Each day it also scans the image last published; run by hand
 # (`gh workflow run security.yml`), it scans it at once, for the minutes after
-# a release.
+# a release. A daily scan that fails opens an issue, and the first one that
+# passes again closes it: a red run alone went unseen for eight days.
 on:
   push:
     branches: [main]
@@ -81,6 +82,9 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      issues: write
+    env:
+      ISSUE_TITLE: The daily scan of the published image fails
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,3 +108,15 @@ jobs:
         with:
           sarif_file: trivy-published.sarif
           category: trivy-published
+      - name: Open an issue when the daily scan fails
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/scan-issue.sh open "$ISSUE_TITLE" "$RUN_URL"
+      - name: Close that issue when the scan passes again
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/scan-issue.sh close "$ISSUE_TITLE" "$RUN_URL"
