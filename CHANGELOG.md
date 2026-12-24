@@ -10,6 +10,8 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Changed
 - `releve serve` no longer waits for its next scheduled pass after a throttle.
   When the earliest refusal a pass met (a throttle, a spent quota) lifts before
@@ -379,6 +381,7 @@ First release.
 - One-way import of databases in the earlier SQLAlchemy layout, with a backup.
 - Container image for amd64 and arm64.
 
-[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/ngsanogo/releve/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ngsanogo/releve/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ngsanogo/releve/releases/tag/v0.5.2
