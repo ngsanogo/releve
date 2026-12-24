@@ -27,7 +27,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import uvicorn
@@ -282,11 +282,12 @@ def _serve(args: argparse.Namespace) -> int:
     exporters = build_exporters(settings)
     with open_gateway(settings.gateway, governor) as gateway:
 
-        def one_pass() -> None:
+        def one_pass() -> datetime | None:
             try:
-                run_pass(settings, gateway, store, exporters)
+                return run_pass(settings, gateway, store, exporters).resume_at
             except SyncAlreadyRunningError as exc:
                 log.warning("pass skipped: %s", exc)
+                return None
 
         scheduler = Scheduler(one_pass, timedelta(hours=settings.sync.interval_hours))
         web = settings.web

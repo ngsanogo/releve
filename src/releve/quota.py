@@ -8,7 +8,9 @@ throttling. The governor guarantees, across restarts and across processes:
   a call that crashes or fails in transit still counts;
 * an upstream refusal becomes a persisted block honored until its end;
 * a refusal raises `QuotaExhaustedError` with `retry_at`: callers stop and let
-  the schedule bring them back. Retry loops are structurally impossible.
+  the schedule bring them back. The daemon runs one pass when the earliest
+  refusal lifts, if that comes before its next scheduled pass, and never two
+  in between: retry loops are structurally impossible.
 
 Calls are counted per *bucket*: the usage point id, or `rte` for Tempo and
 Ecowatt, which belong to no usage point. On the V2 gateway the 50 daily calls

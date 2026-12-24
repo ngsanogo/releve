@@ -83,6 +83,7 @@ class Outcome:
     subject: str
     ok: bool
     detail: str
+    retry_at: datetime | None = None  # a refusal stopped it until then
 
 
 # Failures that are not one window's doing: no further call can succeed this pass.
@@ -110,6 +111,11 @@ class PassReport:
     @property
     def ok(self) -> bool:
         return all(outcome.ok for outcome in self.outcomes)
+
+    @property
+    def resume_at(self) -> datetime | None:
+        """When the earliest refusal this pass met lifts: a pass then may do what it could not."""
+        return min((o.retry_at for o in self.outcomes if o.retry_at is not None), default=None)
 
 
 def run_pass(
@@ -183,7 +189,7 @@ def sync_rte(gateway: Gateway, store: Store, today: date, clock: Clock = utc_now
             store.upsert_tempo_prices(prices, at=now)
             detail += f", season + {len(prices)} prices"
     except GatewayError as exc:
-        return Outcome(RTE_BUCKET, False, str(exc))
+        return Outcome(RTE_BUCKET, False, str(exc), _lifts_at(exc))
     return Outcome(RTE_BUCKET, True, detail)
 
 
@@ -212,7 +218,7 @@ def sync_usage_point(
         consent = gateway.valid_access(usage_point.id)
         store.upsert_consent(consent, at=now)
     except GatewayError as exc:
-        return Outcome(usage_point.id, False, str(exc))
+        return Outcome(usage_point.id, False, str(exc), _lifts_at(exc))
     if not consent.granted:
         reason = consent.information or ("banned" if consent.banned else "consent invalid")
         return Outcome(usage_point.id, False, f"consent refused: {reason}")
@@ -225,13 +231,14 @@ def sync_usage_point(
     except (RetryLaterError, AuthError, GatewayUnreachableError) as exc:
         problems.append(str(exc))
         detail = "; ".join(filter(None, [", ".join(changes), *problems]))
-        return Outcome(usage_point.id, False, detail)
+        return Outcome(usage_point.id, False, detail, _lifts_at(exc))
 
     if CustomerResource.CONTRACT in refreshed:  # its activation date may move the window
         todo = {
             dataset: backlog(store, usage_point.id, dataset, history_days, today)
             for dataset in usage_point.datasets
         }
+    retry_at: datetime | None = None
     for dataset, missing in todo.items():
         fetched = sync_dataset(
             usage_point.id, dataset, missing, history_days, gateway, store, run_id, today
@@ -241,9 +248,15 @@ def sync_usage_point(
         if fetched.problem is not None:
             problems.append(str(fetched.problem))
             if isinstance(fetched.problem, _STOPS_THE_USAGE_POINT):
+                retry_at = _lifts_at(fetched.problem)
                 break  # nothing more can be asked for this usage point right now
     detail = "; ".join(filter(None, [", ".join(changes), *problems])) or "nothing to fetch"
-    return Outcome(usage_point.id, not problems, detail)
+    return Outcome(usage_point.id, not problems, detail, retry_at)
+
+
+def _lifts_at(error: GatewayError) -> datetime | None:
+    """When a call may go out again after `error`, for a refusal that ends."""
+    return error.retry_at if isinstance(error, RetryLaterError) else None
 
 
 def due_customer_resources(

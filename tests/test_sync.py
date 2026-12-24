@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from releve.clock import next_utc_midnight
 from releve.config import Settings
 from releve.domain import Contract, CustomerResource, DailyEnergy, Dataset, Direction, Identity
 from releve.errors import ExportError, NotFoundError, SyncAlreadyRunningError
@@ -311,6 +312,54 @@ def test_a_throttle_or_a_refused_token_stops_only_that_usage_point(
     assert governor.usage(PDL).blocked_until is not None
     assert not second.ok
     assert "refused the token" in second.detail
+
+
+def test_a_pass_stopped_by_a_throttle_says_when_it_lifts(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    settings = make_settings(
+        database,
+        usage_points=[
+            {"id": PDL, "consumption_detail": True, "contract": False},
+            {"id": OTHER_PDL, "contract": False},
+        ],
+        sync={"history_days": 3},
+    )
+    gateway = gateway_for(governor, clock, throttled_curves=True)
+
+    report = run_pass(settings, gateway, store, [], clock)
+
+    assert report.resume_at == clock() + timedelta(hours=2)  # the fake's throttle
+
+
+def test_a_spent_budget_lifts_at_the_quota_s_reset(
+    database: Path, store: Store, clock: FrozenClock
+) -> None:
+    governor = QuotaGovernor(store, daily_budget=1, clock=clock)
+    settings = make_settings(
+        database, usage_points=[{"id": PDL, "contract": False}], sync={"history_days": 60}
+    )
+
+    report = run_pass(settings, gateway_for(governor, clock), store, [], clock)
+
+    assert report.resume_at == next_utc_midnight(clock())
+
+
+def test_a_refusal_without_an_end_or_a_clean_pass_lifts_nothing(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    settings = make_settings(
+        database,
+        usage_points=[{"id": PDL, "contract": False}, {"id": OTHER_PDL, "contract": False}],
+        sync={"history_days": 3},
+    )
+    refused = gateway_for(governor, clock, refused_usage_points={OTHER_PDL})
+
+    report = run_pass(settings, refused, store, [RecordingExporter(fail=True)], clock)
+
+    assert not report.ok
+    assert report.resume_at is None
+    assert run_pass(settings, gateway_for(governor, clock), store, [], clock).resume_at is None
 
 
 def test_an_unreachable_gateway_costs_one_call_per_usage_point(
