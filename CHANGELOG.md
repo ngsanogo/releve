@@ -13,6 +13,10 @@ container images keep the licence their label names.
 ### Fixed
 - V2: an offer flagged inactive as `0`, `"0"` or `"false"` — spellings the
   gateway's other flags take — is never taken for the Tempo offer in force.
+- An off-peak schedule with a long run of blanks after an hour took a time
+  growing with the square of its length to read: tens of thousands of blanks,
+  in the gateway's contract or in `offpeak_hours`, held a pass for seconds. It
+  is read in linear time, and reads as before.
 
 ## [0.5.2] - 2026-12-11
 

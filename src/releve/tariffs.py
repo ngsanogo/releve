@@ -23,7 +23,9 @@ from releve.curve import intervals
 from releve.domain import LoadCurvePoint, Period
 
 # Enedis "22H00-6H00", V2 "22h30-06h30" / "22:00-06:00", optional minutes.
-_RANGE = re.compile(r"(\d{1,2})\s*[hH:]\s*(\d{2})?\s*-\s*(\d{1,2})\s*[hH:]\s*(\d{2})?")
+# The blanks before the dash belong to the minutes' group: two `\s*` on either
+# side of an optional group would share a run of blanks in every possible way.
+_RANGE = re.compile(r"(\d{1,2})\s*[hH:]\s*(?:(\d{2})\s*)?-\s*(\d{1,2})\s*[hH:]\s*(\d{2})?")
 _HC_WRAPPER = re.compile(r"HC\s*\(([^)]*)\)", re.IGNORECASE)
 # TURPE 7 seasonal off-peak: summer 1 April-31 October, winter the rest.
 _SUMMER_MONTHS = frozenset(range(4, 11))

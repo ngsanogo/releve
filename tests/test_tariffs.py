@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import time as stopwatch
 from datetime import date, datetime, time, timedelta
+
+import pytest
 
 from releve.clock import PARIS, day_start
 from releve.domain import Direction, LoadCurvePoint, Period
@@ -31,6 +34,28 @@ def test_v2_and_colon_schedules_parse() -> None:
     assert OffpeakHours.parse("22h30-06h30") is not None
     assert OffpeakHours.parse('{"default":"22:00-06:00"}') is not None
     assert OffpeakHours.from_v2(["02:00-07:00", "12:00-14:00"]) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["22h30-6h30", "22 h 30 - 6 h 30", "22h30 -6h30", "22h30- 6h30", "22 :30\t-\t6: 30"],
+)
+def test_blanks_around_a_range_change_nothing(text: str) -> None:
+    schedule = OffpeakHours.parse(text)
+    assert schedule is not None
+    assert schedule.ranges == ((time(22, 30), time(6, 30)),)
+
+
+def test_a_schedule_padded_with_blanks_is_read_in_linear_time() -> None:
+    """The gateway's text is not ours: a long run of blanks must not stall a pass.
+
+    Two adjacent `\\s*` around the optional minutes made the reading quadratic:
+    60 000 blanks took seconds, where it now takes milliseconds.
+    """
+    padded = "22h" + " " * 60_000 + "x"
+    started = stopwatch.perf_counter()
+    assert OffpeakHours.parse(padded) is None
+    assert stopwatch.perf_counter() - started < 1.0
 
 
 def test_seasonal_offpeak_follows_the_paris_day() -> None:
