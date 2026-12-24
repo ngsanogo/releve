@@ -10,6 +10,8 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-24
+
 ### Fixed
 - V2: an offer flagged inactive as `0`, `"0"` or `"false"` — spellings the
   gateway's other flags take — is never taken for the Tempo offer in force.
@@ -17,6 +19,14 @@ container images keep the licence their label names.
   growing with the square of its length to read: tens of thousands of blanks,
   in the gateway's contract or in `offpeak_hours`, held a pass for seconds. It
   is read in linear time, and reads as before.
+
+### Security
+- The image is rebuilt with Debian's fixed `passwd` and `login.defs`
+  (CVE-2026-150246, a local privilege escalation in the account tools of
+  shadow-utils, rated high). The 0.5.2 image carries the flawed packages:
+  Debian fixed them after it was built. releve runs as an unprivileged user
+  and never runs those tools, so nothing in releve leads to the flaw; pulling
+  0.5.3 removes the packages that have it.
 
 ## [0.5.2] - 2026-12-11
 
@@ -265,8 +275,7 @@ with 0.2.0, which has no such command, stop releve and copy the database file.
   backup API, safe while the daemon runs, checked with `PRAGMA integrity_check`,
   private (0600), never overwriting, and changing nothing in the database. `-`
   streams it to standard output (`docker exec releve releve backup - > copy.db`).
-  The README says how to back up, restore and upgrade
-.
+  The README says how to back up, restore and upgrade.
 - Load-curve points dropped from the cache are journaled (schema version 3).
   Home Assistant rewrites their day, and the InfluxDB exporter deletes them
   through `/api/v2/delete`. A destination without that endpoint, such as
@@ -362,5 +371,6 @@ First release.
 - One-way import of databases in the earlier SQLAlchemy layout, with a backup.
 - Container image for amd64 and arm64.
 
-[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/ngsanogo/releve/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ngsanogo/releve/releases/tag/v0.5.2
