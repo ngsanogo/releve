@@ -15,10 +15,11 @@ from hypothesis import strategies as st
 
 from releve.clock import paris_today
 from releve.config import Settings
+from releve.domain import Dataset
 from releve.planning import SETTLE_DAYS
 from releve.quota import QuotaGovernor
 from releve.store import Store
-from releve.sync import backlog, run_pass
+from releve.sync import backlog, confirmed_gap_days, run_pass
 from tests.conftest import NOW, PDL, FrozenClock, make_settings
 from tests.fakes import FakeGateway
 
@@ -32,6 +33,7 @@ def simulate(
     holes: Collection[date],
     partial_curves: Collection[date],
     delays: Sequence[int],
+    collected_from: date | None = None,
 ) -> tuple[Store, FakeGateway, date]:
     """Run passes for days on end; returns the store, the gateway and the last pass's day.
 
@@ -46,6 +48,7 @@ def simulate(
         published_until=paris_today(NOW),
         holes=set(holes),
         partial_curves=set(partial_curves),
+        collected_from=collected_from,
     )
     for delay in [*delays, *[0] * QUIET_DAYS]:
         gateway.published_until = paris_today(clock()) - timedelta(days=delay)
@@ -104,3 +107,34 @@ def test_passes_never_overspend_and_eventually_complete_the_cache(
             assert remaining <= holes | unpublished, dataset
             recent = today - timedelta(days=SETTLE_DAYS)
             assert all(day > recent for day in remaining - unpublished), dataset
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    history=st.integers(min_value=1, max_value=60),
+    budget=st.integers(min_value=8, max_value=12),
+    collected_for=st.integers(min_value=0, max_value=70),
+)
+def test_passes_find_the_day_a_load_curve_started_being_collected(
+    history: int, budget: int, collected_for: int
+) -> None:
+    """Enedis refuses any window that starts before that day, and nothing tells which it
+    is. Wherever it falls, every day from it on ends up in the cache and the days before
+    it as confirmed gaps: none is given up with a refused window, none asked for ever."""
+    start_day = paris_today(NOW)
+    collected_from = start_day - timedelta(days=collected_for)
+    with tempfile.TemporaryDirectory() as directory:
+        point = {"id": PDL, "consumption_detail": True, "contract": False}
+        config = make_settings(
+            Path(directory) / "cache.db", usage_points=[point], sync={"history_days": history}
+        )
+        store, gateway, today = simulate(config, budget, set(), set(), [0], collected_from)
+
+        curve = Dataset.CURVE_CONSUMPTION
+        window = {today - timedelta(days=age) for age in range(1, history + 1)}
+        collected = {day for day in window if day >= collected_from}
+        published = {day for day in collected if day < gateway.published_until}
+        held = store.days_with_data(PDL, curve, today - timedelta(days=history), today)
+        assert held == published
+        assert confirmed_gap_days(store, PDL, curve, history, today) == window - collected
+        assert set(backlog(store, PDL, curve, history, today)) == collected - published

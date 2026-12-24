@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import fcntl
 import logging
+from collections import deque
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -50,6 +51,7 @@ from releve.errors import (
 from releve.exporters import Exporter
 from releve.gateway import Gateway
 from releve.planning import (
+    ONE_DAY,
     PUBLISHED_WITHIN_DAYS,
     SETTLE_DAYS,
     history_start,
@@ -410,6 +412,14 @@ def sync_dataset(
     (an HTTP 500, an unreadable answer): the other windows are still asked, and that
     one again next pass. A quota, token or transport failure ends the dataset at
     once — nothing more can be asked — keeping what the earlier windows brought.
+
+    Enedis refuses a whole window that starts before its history does: before the
+    load curve was collected, a day no contract tells. A refused window of settled
+    days that ends next to a day the cache holds may be that one, refused for its
+    oldest days only: it is asked again in this pass as two halves, the newer first,
+    and so on down to the day the history starts — a handful of calls, even for a
+    year of daily data. A half or an older window that ends next to a gap is not
+    split: the one call that refuses it settles its days.
     """
     partial = partial_days(store, usage_point, dataset, history_days, today) if missing else set()
     unsettled_from = today - timedelta(days=SETTLE_DAYS - 1)
@@ -419,7 +429,9 @@ def sync_dataset(
     changed = 0
     awaiting_publication = False
     problem: GatewayError | None = None
-    for start, end in plan_windows(missing, dataset.window_days, refresh=partial):
+    windows = deque(plan_windows(missing, dataset.window_days, refresh=partial))
+    while windows:
+        start, end = windows.popleft()
         asked = [day for day in missing if start <= day < end]
         use_cache = not (
             any(start <= day < end for day in partial)
@@ -445,6 +457,10 @@ def sync_dataset(
             if not settled:
                 problem = problem or exc
                 continue
+            if len(asked) > 1 and _holds(store, usage_point, dataset, max(asked) + ONE_DAY):
+                newer, older = asked[: len(asked) // 2], asked[len(asked) // 2 :]
+                windows.extendleft((min(half), max(half) + ONE_DAY) for half in (older, newer))
+                continue
             delivered, window_changes = set(), 0
         except _STOPS_THE_USAGE_POINT as exc:
             return Fetched(changed, awaiting_publication, exc)
@@ -467,6 +483,10 @@ def sync_dataset(
             f"({len(owed)} days it should hold by now)"
         )
     return Fetched(changed, awaiting_publication, problem)
+
+
+def _holds(store: Store, usage_point: str, dataset: Dataset, day: date) -> bool:
+    return bool(store.days_with_data(usage_point, dataset, day, day + ONE_DAY))
 
 
 def newest_metering_day(store: Store, usage_point: str) -> date | None:

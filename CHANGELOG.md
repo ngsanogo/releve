@@ -24,6 +24,12 @@ container images keep the licence their label names.
   as `ENEDIS_ERROR` too, they were asked again at every pass, each one a
   failure spending the daily budget, for as long as they stayed in the history
   window.
+- A window Enedis refuses because it starts before its own history — before
+  the load curve was collected, a day nothing tells — no longer gives up the
+  days Enedis holds in it. Next to a day the cache holds, a refused window is
+  asked again by halves, down to the first day of that history: a handful of
+  calls, once, even for a year of daily data. The days before it become
+  confirmed gaps, as before; the older windows still cost one call each.
 - A refusal by releve's own quota (a spent budget, a block still running) named
   its usage point twice in the log, the journal and `releve sync`:
   `<pdl>: <pdl>: throttled upstream on …`. It is named once.

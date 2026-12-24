@@ -89,6 +89,9 @@ class FakeGateway:
     consent_banned: bool = False
     # The contract's last activation: Enedis refuses any window that starts before it.
     activated_on: date | None = None
+    # The day a load curve started being collected, which no contract tells: Enedis
+    # refuses any load-curve window that starts before it.
+    collected_from: date | None = None
     calls: list[Call] = field(default_factory=list)
     uncached_calls: list[Call] = field(default_factory=list)
     _curve_cache: dict[tuple[str, Direction, date], list[LoadCurvePoint]] = field(
@@ -191,6 +194,8 @@ class FakeGateway:
         use_cache: bool = True,
     ) -> list[LoadCurvePoint]:
         self._charge(usage_point, f"{direction}_load_curve", start, end)
+        if self.collected_from is not None and start < self.collected_from:
+            raise WindowRejectedError("load curve: Enedis refused the window (ADAM-ERR0191)")
         if not use_cache:
             self.uncached_calls.append((usage_point, f"{direction}_load_curve", start, end))
         if self.throttled_curves:

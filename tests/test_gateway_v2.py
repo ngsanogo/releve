@@ -526,7 +526,9 @@ def test_a_period_enedis_collected_no_curve_for_is_asked_once(
 
     assert first.ok
     assert second.detail == "nothing to fetch"
-    assert mock.calls(CURVE) == 2  # two weeks, once each
+    # The week next to the days held is searched by halves for a day Enedis holds, down
+    # to its newest day: five calls. The week before it, next to a gap: one.
+    assert mock.calls(CURVE) == 5 + 1
     assert store.confirmed_gaps(PDL, Dataset.CURVE_CONSUMPTION, date.min, date.max) == before
 
 
