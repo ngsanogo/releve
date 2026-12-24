@@ -10,14 +10,17 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-25
+
 ### Fixed
 - V2: a load-curve day Enedis has not published yet is awaited, no longer a
   failure. The gateway relays Enedis' 404 as `ENEDIS_ERROR`, so each pass
   before the morning's publication was journaled as failed (`the gateway
-  answered ENEDIS_ERROR`), warned about in the log and shown by `releve
-  status` and the Home Assistant integration, night after night. Such a pass
-  is now a success that says `not published yet`; a day still missing two days
-  later is reported as owed, as on V1.
+  answered ENEDIS_ERROR`), warned about in the log and listed by `releve
+  status`, night after night; the last successful sync — the integration's
+  sensor, the metric to alert on — stayed at the evening's until the morning.
+  Such a pass is now a success that says `not published yet`; a day still
+  missing two days later is reported as owed, as on V1.
 - V2: a period Enedis refuses for good — before the load curve was collected
   (`ADAM-ERR0191`), beyond the history it keeps (`ADAM-DC-0016`) — and a range
   it holds nothing for are asked once, then recorded as confirmed gaps. Relayed
@@ -405,7 +408,8 @@ First release.
 - One-way import of databases in the earlier SQLAlchemy layout, with a backup.
 - Container image for amd64 and arm64.
 
-[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/ngsanogo/releve/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ngsanogo/releve/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ngsanogo/releve/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ngsanogo/releve/releases/tag/v0.5.2
