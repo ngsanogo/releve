@@ -786,6 +786,11 @@ def test_tempo_prices_are_edf_regulated_ones(mock: HttpDouble, client: GatewayV2
     assert mock.requests[-1].url.params["provider_id"] == "edf-id"
 
 
+TEMPO_PRICE_KEYS = [
+    f"tempo_{color}_{period}" for color in ("blue", "white", "red") for period in ("hc", "hp")
+]
+
+
 def offer(
     name: str, valid_from: str, valid_to: str | None, prices: dict[str, str], **extra: object
 ) -> dict[str, Any]:
@@ -799,6 +804,27 @@ def offer(
         **prices,
         **extra,
     }
+
+
+@pytest.mark.parametrize("inactive", [False, 0, "false", "0"])
+def test_an_offer_inactive_in_any_spelling_is_never_taken(
+    mock: HttpDouble, client: GatewayV2Client, inactive: object
+) -> None:
+    """The gateway's flags may come as JSON, 0/1 or text, as elsewhere in its answers."""
+    mock.on("/api/energy/providers", json=ok([{"id": "edf-id", "name": "EDF"}]))
+    current = dict.fromkeys(TEMPO_PRICE_KEYS, "0.10000")
+    newer = dict.fromkeys(TEMPO_PRICE_KEYS, "9.99999")
+    mock.on(
+        "/api/energy/offers",
+        json=ok(
+            [
+                offer("Tempo", "2026-07-31T22:00:00+00:00", None, current, is_active="1"),
+                offer("Tempo", "2026-08-31T22:00:00+00:00", None, newer, is_active=inactive),
+            ]
+        ),
+    )
+
+    assert {price.euros_per_kwh for price in client.tempo_prices()} == {Decimal("0.10000")}
 
 
 def test_tempo_prices_without_edf_or_its_offer_are_gateway_errors(
