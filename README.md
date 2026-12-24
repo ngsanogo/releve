@@ -40,7 +40,11 @@ flowchart LR
   minutes no longer holds the days back for hours.
 - **The history stays complete.** Each pass fetches every missing day of the
   history window, newest first. The window starts no earlier than the
-  contract's last activation: what came before belongs to the previous holder. A day still empty a week later is recorded as a
+  contract's last activation: what came before belongs to the previous holder.
+  Enedis refuses a whole window that starts before its own history — a load
+  curve is collected from the day its owner asked for it — so a refused window
+  is searched by halves for the first day Enedis holds, and none is given up
+  with the refusal. A day still empty a week later is recorded as a
   gap and left alone. A load-curve day published only partially is asked for
   again, without the gateway's cache, inside the calls made for missing days,
   so it never costs a call of its own. This lasts until the day is complete or
