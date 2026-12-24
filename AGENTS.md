@@ -42,7 +42,9 @@ and `audit`. CI's `package`, `image`, `secrets` and `repository` are separate;
 `ci-ok` passes when all of them do.
 
 The Home Assistant integration uses a second env (`.venv-ha`, same Python) from
-`tests_ha/requirements.txt` — `make test-ha` manages it. Do not invent parallel
+`tests_ha/requirements.txt` — `make test-ha` manages it, through
+`scripts/ha-env.sh`, which holds it to the constraints Home Assistant ships
+(its tests refuse an environment built any other way). Do not invent parallel
 pip/venv workflows for the main package.
 
 **Pins:** each version has one source (`.python-version`, `mise.toml`,
@@ -58,7 +60,7 @@ workflows, pre-commit), then `uv lock` / `mise lock` as needed. Do not add
 | `tests/` | Unit and integration tests (90% coverage floor) |
 | `tests_ha/` | HA-core environment for the custom component |
 | `custom_components/releve/` | HACS integration |
-| `scripts/` | Checks shared by CI and the Makefile (commits, licenses, release notes, image smoke) |
+| `scripts/` | Checks shared by CI and the Makefile (commits, licenses, release notes, image smoke, the Home Assistant environment) |
 | `docs/` | Architecture notes |
 
 Domain types live in `domain.py`, `config.py` and `errors.py`.
