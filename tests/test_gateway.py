@@ -25,6 +25,7 @@ from releve.errors import (
     GatewayQuotaSpentError,
     GatewayUnreachableError,
     NotFoundError,
+    PeriodRefusedError,
     QuotaExhaustedError,
     ThrottledError,
     WindowRejectedError,
@@ -416,12 +417,14 @@ def test_a_partial_answer_without_retry_time_is_asked_again_next_pass(
         (failed("ACCESS_DENIED"), AuthError, "not on this gateway account"),
         (failed("ENEDIS_ACCESS_DENIED"), AuthError, "consent"),
         (failed("NO_DATA"), NotFoundError, "holds nothing"),
-        (failed("DATE_TOO_OLD"), WindowRejectedError, "DATE_TOO_OLD"),
+        # A request the gateway finds malformed: nothing says which of its days are at fault.
         (failed("INVALID_DATE_RANGE"), WindowRejectedError, "refused the window"),
-        (failed("ADAM-ERR0123"), WindowRejectedError, "ADAM-ERR0123"),
+        # A period that starts too early, for the gateway or for Enedis.
+        (failed("DATE_TOO_OLD"), PeriodRefusedError, "DATE_TOO_OLD"),
+        (failed("ADAM-ERR0123"), PeriodRefusedError, "ADAM-ERR0123"),
         (
             failed("ENEDIS_ERROR", "ADAM-ERR0123 for 2020-01-01 to 2020-02-01"),
-            WindowRejectedError,
+            PeriodRefusedError,
             "ADAM-ERR0123",
         ),
         (failed("ENEDIS_ERROR", "ADAM-DC-0042: Jean Dupont"), GatewayError, "ENEDIS_ERROR"),
@@ -442,8 +445,7 @@ def test_failures_in_the_envelope_are_typed(
     with pytest.raises(error, match=fragment) as raised:
         client.daily(PDL, C, START, END)
 
-    if error is GatewayError:
-        assert type(raised.value) is GatewayError
+    assert type(raised.value) is error
     assert "Dupont" not in str(raised.value)  # the gateway's messages may echo personal data
 
 
@@ -489,11 +491,11 @@ def remembered(reason: str, start: str = "2026-09-08", end: str = "2026-09-11") 
             NotFoundError,
             "Enedis holds nothing",
         ),
-        (fetching(NOT_COLLECTED), WindowRejectedError, "ADAM-ERR0191"),
-        (remembered(NOT_COLLECTED), WindowRejectedError, "ADAM-ERR0191"),
-        (fetching(BEYOND_HISTORY), WindowRejectedError, "ADAM-DC-0016"),
-        (fetching("ADAM-ERR0125: start before the history"), WindowRejectedError, "ADAM-ERR0125"),
-        (remembered("ADAM-ERR0123"), WindowRejectedError, "ADAM-ERR0123"),
+        (fetching(NOT_COLLECTED), PeriodRefusedError, "ADAM-ERR0191"),
+        (remembered(NOT_COLLECTED), PeriodRefusedError, "ADAM-ERR0191"),
+        (fetching(BEYOND_HISTORY), PeriodRefusedError, "ADAM-DC-0016"),
+        (fetching("ADAM-ERR0125: start before the history"), PeriodRefusedError, "ADAM-ERR0125"),
+        (remembered("ADAM-ERR0123"), PeriodRefusedError, "ADAM-ERR0123"),
         (
             "; ".join(
                 [
@@ -501,7 +503,7 @@ def remembered(reason: str, start: str = "2026-09-08", end: str = "2026-09-11") 
                     fetching(NOTHING_FOUND, "2026-09-10", "2026-09-11"),
                 ]
             ),
-            WindowRejectedError,
+            PeriodRefusedError,
             "ADAM-ERR0191",
         ),
         # One range that failed for another reason, and nothing can be said of the window.
