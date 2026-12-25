@@ -185,9 +185,8 @@ broker needed:
 
 - per usage point: energy of yesterday and of the last 7 and 30 days, peak and
   off-peak energy of yesterday, production, yesterday's max power; as
-  diagnostics, the latest published day, the last successful sync, consent
-  expiry, gateway calls, and the contract's subscribed power, tariff and
-  off-peak hours;
+  diagnostics, the latest published day, the last successful sync, and the
+  contract's subscribed power, tariff and off-peak hours;
 - a *Grid signals* device: today's Tempo color and Ecowatt level, and the
   Tempo days left in the season.
 
@@ -226,8 +225,8 @@ account budget, exports and the journal. It also serves:
 - `GET /api/v1/rte/tempo?start=…&end=…`, `/ecowatt`, `/ecowatt/hours`, `/tempo/season`, `/tempo/prices`
 - `GET /metrics` (Prometheus) — `releve_last_success_timestamp_seconds` is the one to alert on;
   `releve_confirmed_gaps` counts settled days Enedis has nothing for;
-  `releve_consent_expires_timestamp_seconds` warns before a consent runs out, for instance
-  `releve_consent_expires_timestamp_seconds - time() < 30 * 86400`
+  `releve_consent_granted` turns 0 when the gateway stops letting releve read a usage point
+  (the gateway keeps no end date for a consent, so there is none to warn about)
 - `GET /healthz` — 503 when the database is unusable, the scheduler stalled or the last pass crashed
 
 It listens on `127.0.0.1` by default (`0.0.0.0` inside the container, where the

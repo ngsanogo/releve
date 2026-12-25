@@ -51,7 +51,7 @@ def test_first_pass_fills_the_history_then_nothing_is_asked(
 
     assert report.ok
     assert gateway.calls == [
-        (PDL, "valid_access", None, None),
+        (PDL, "consent", None, None),
         (PDL, "daily_consumption", TODAY - timedelta(days=30), TODAY),
     ]
     assert len(store.daily(PDL, Direction.CONSUMPTION, date.min, date.max)) == 30
@@ -134,7 +134,7 @@ def test_a_recent_partial_curve_rides_along_with_yesterday_but_an_old_one_is_kep
 
     yesterday = today - timedelta(days=1)
     assert gateway.calls == [
-        (PDL, "valid_access", None, None),
+        (PDL, "consent", None, None),
         (PDL, "consumption_load_curve", recent, today),  # stretched from [yesterday, today)
     ]
     assert gateway.uncached_calls == [(PDL, "consumption_load_curve", recent, today)]
@@ -246,7 +246,7 @@ def test_an_unpublished_yesterday_is_asked_again_until_it_arrives(
     gateway.calls.clear()
     run_pass(settings, gateway, store, [], clock)
     assert gateway.calls == [
-        (PDL, "valid_access", None, None),
+        (PDL, "consent", None, None),
         (PDL, "daily_consumption", TODAY - timedelta(days=1), TODAY),
     ]
     assert backlog(store, PDL, Dataset.DAILY_CONSUMPTION, 5, TODAY) == []
@@ -311,7 +311,7 @@ def test_a_throttle_or_a_refused_token_stops_only_that_usage_point(
     assert "max_power +3" in first.detail
     assert governor.usage(PDL).blocked_until is not None
     assert not second.ok
-    assert "refused the token" in second.detail
+    assert "refused the client secret" in second.detail
 
 
 def test_a_pass_stopped_by_a_throttle_says_when_it_lifts(
@@ -390,7 +390,7 @@ def test_invalid_consent_stops_metering_without_further_calls(
 
     assert not outcome.ok
     assert "consent refused" in outcome.detail
-    assert gateway.calls == [(PDL, "valid_access", None, None)]
+    assert gateway.calls == [(PDL, "consent", None, None)]
     assert store.daily(PDL, Direction.CONSUMPTION, date.min, date.max) == []
 
 

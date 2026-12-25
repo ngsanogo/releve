@@ -5,8 +5,8 @@ The rules a pass lives by:
 * one pass at a time per database, across processes (an advisory file lock);
 * a quota refusal, a refused token or an unreachable gateway stops the usage
   point it concerns — never the others;
-* consent is checked before metering; an invalid or banned consent stops the
-  usage point without burning the rest of the budget;
+* consent is checked before metering; a usage point the gateway does not let
+  releve read stops there, without burning the rest of the budget;
 * a customer resource the gateway cannot give is asked again a day later, not
   on every pass;
 * a load-curve day published only partially is asked again until it is settled,
@@ -217,12 +217,12 @@ def sync_usage_point(
         return Outcome(usage_point.id, True, "nothing to fetch")  # an idle pass asks nothing
 
     try:
-        consent = gateway.valid_access(usage_point.id)
+        consent = gateway.consent(usage_point.id)
         store.upsert_consent(consent, at=now)
     except GatewayError as exc:
         return Outcome(usage_point.id, False, _said(exc, usage_point.id), _lifts_at(exc))
-    if not consent.granted:
-        reason = consent.information or ("banned" if consent.banned else "consent invalid")
+    if not consent.valid:
+        reason = consent.information or "the gateway gives no reason"
         return Outcome(usage_point.id, False, f"consent refused: {reason}")
     changes = ["consent ok"]
     problems: list[str] = []

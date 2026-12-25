@@ -18,7 +18,7 @@ import pytest
 
 from releve.clock import next_utc_midnight
 from releve.config import GATEWAY_URL, GatewaySettings, Settings
-from releve.domain import Dataset, Direction, Period, TempoColor
+from releve.domain import Consent, Dataset, Direction, Period, TempoColor
 from releve.errors import (
     AuthError,
     GatewayError,
@@ -127,10 +127,9 @@ def test_the_client_secret_is_a_bearer_token_and_2026_shapes_are_asked(
 ) -> None:
     mock.on("/api/pdl", json=ok([pdl_entry(usage_point_id="01234567890124"), pdl_entry()]))
 
-    consent = client.valid_access(PDL)
+    consent = client.consent(PDL)
 
-    assert consent.granted
-    assert consent.expires_at is None  # the gateway keeps no consent dates
+    assert consent == Consent(PDL, valid=True, information="")
     request = mock.requests[-1]
     assert request.headers["Authorization"] == "Bearer secret"
     assert request.headers["X-MED-Format"] == "2026"
@@ -149,9 +148,9 @@ def test_a_usage_point_missing_or_inactive_on_the_account_is_refused(
 ) -> None:
     mock.on("/api/pdl", json=ok(entries))
 
-    consent = client.valid_access(PDL)
+    consent = client.consent(PDL)
 
-    assert not consent.granted
+    assert not consent.valid
     assert information in consent.information
 
 
@@ -335,8 +334,8 @@ def test_malformed_measures_are_gateway_errors(
 @pytest.mark.parametrize(
     ("route", "data", "ask"),
     [
-        ("/api/pdl", {"usage_points": []}, lambda gateway: gateway.valid_access(PDL)),
-        ("/api/pdl", [pdl_entry(is_active="perhaps")], lambda gateway: gateway.valid_access(PDL)),
+        ("/api/pdl", {"usage_points": []}, lambda gateway: gateway.consent(PDL)),
+        ("/api/pdl", [pdl_entry(is_active="perhaps")], lambda gateway: gateway.consent(PDL)),
         (f"/api/enedis/contract/{PDL}", ["x"], lambda gateway: gateway.contract(PDL)),
         (
             f"/api/enedis/contract/{PDL}",
@@ -768,7 +767,7 @@ def test_an_empty_comptage_takes_offpeak_hours_from_the_account(
         json=ok({"situation_contrat": [CONSUMER], "comptage": None}),
     )
 
-    client.valid_access(PDL)
+    client.consent(PDL)
     contract = client.contract(PDL)
 
     assert contract.offpeak_hours == "HC (22H30-6H30)"

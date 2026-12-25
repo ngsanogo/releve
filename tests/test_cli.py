@@ -13,7 +13,7 @@ from releve import __version__
 from releve.cli import EXIT_BUSY, EXIT_CONFIG, EXIT_FAILURES, EXIT_OK, main
 from releve.clock import paris_today, utc_now
 from releve.config import default_config_path
-from releve.domain import Dataset
+from releve.domain import Consent, Dataset
 from releve.gateway import GatewayClient
 from releve.store import HaBoundary, Store
 from releve.sync import exclusive_pass
@@ -100,9 +100,21 @@ def test_sync_then_status(
     assert "calls today  : 2/45" in out
     assert "account (calls past the gateway's cache, shared by every usage point)" in out
     assert "calls today  : 1/45" in out  # the daily data, asked past the cache
-    assert "consent      : valid" in out
+    assert "  consent      : valid\n" in out
     assert f"daily_consumption : newest {end - timedelta(days=1)}, 0 days still to fetch" in out
     assert "confirmed gaps" not in out
+
+
+def test_status_says_why_a_consent_is_invalid(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = config(tmp_path)
+    refused = Consent(PDL, valid=False, information="inactive on the gateway account")
+    Store.open(tmp_path / "cache.db").upsert_consent(refused, at=utc_now())
+
+    assert main(["status", "-c", str(path)]) == EXIT_OK
+
+    assert "  consent      : invalid — inactive on the gateway account\n" in capsys.readouterr().out
 
 
 def test_status_names_confirmed_gaps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

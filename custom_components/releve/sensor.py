@@ -21,6 +21,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory, UnitOfApparentPower, UnitOfEnergy
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -103,12 +104,14 @@ METER_SENSORS: tuple[ReleveSensorDescription, ...] = (
     _diagnostic(
         "last_success", source="info", device_class=SensorDeviceClass.TIMESTAMP, value=_timestamp
     ),
-    _diagnostic("consent_expires_at", device_class=SensorDeviceClass.TIMESTAMP, value=_timestamp),
-    _diagnostic("call_number"),
     _diagnostic("subscribed_power"),
     _diagnostic("distribution_tariff"),
     _diagnostic("offpeak_hours"),
 )
+
+# Keys the historical gateway alone filled (a consent's end date, its own count of
+# calls): releve published them up to 0.6, null since that gateway closed.
+RETIRED_KEYS = frozenset({"consent_expires_at", "call_number"})
 
 GRID_SENSORS: tuple[ReleveSensorDescription, ...] = (
     ReleveSensorDescription(
@@ -144,7 +147,7 @@ async def async_setup_entry(
     Keys come later than the setup: the contract is fetched by a later pass, a
     dataset or the grid signals get turned on, a usage point is added.
     """
-    del hass
+    _forget_retired_sensors(hass, entry)
     coordinator = entry.runtime_data
     added: set[str] = set()
 
@@ -161,6 +164,14 @@ async def async_setup_entry(
 
     add_new_sensors()
     entry.async_on_unload(coordinator.async_add_listener(add_new_sensors))
+
+
+def _forget_retired_sensors(hass: HomeAssistant, entry: ReleveConfigEntry) -> None:
+    """Remove the entities of keys no sensor reads any more: nothing would ever fill them."""
+    registry = er.async_get(hass)
+    for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if registered.unique_id.partition("_")[2] in RETIRED_KEYS:  # "<pdl>_<key>"
+            registry.async_remove(registered.entity_id)
 
 
 def _sensors(coordinator: ReleveCoordinator, entry_id: str) -> dict[str, ReleveSensor]:

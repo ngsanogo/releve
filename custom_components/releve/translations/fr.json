@@ -74,12 +74,6 @@
       "last_success": {
         "name": "Dernière synchronisation réussie"
       },
-      "consent_expires_at": {
-        "name": "Fin du consentement"
-      },
-      "call_number": {
-        "name": "Appels à la passerelle aujourd'hui"
-      },
       "subscribed_power": {
         "name": "Puissance souscrite"
       },

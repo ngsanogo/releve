@@ -235,8 +235,8 @@ def _status(args: argparse.Namespace) -> int:
         print(f"  last success : {format_paris(successes.get(up.id))}")
         consent = store.consent(up.id)
         if consent is not None:
-            state = "valid" if consent.granted else "invalid"
-            print(f"  consent      : {state}, expires {format_paris(consent.expires_at)}")
+            refused = f"invalid — {consent.information}" if consent.information else "invalid"
+            print(f"  consent      : {'valid' if consent.valid else refused}")
         contract = store.contract(up.id)
         if contract is not None:
             print(
