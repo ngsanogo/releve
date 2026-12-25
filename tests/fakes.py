@@ -16,7 +16,6 @@ import httpx2
 from releve.clock import Clock, at_paris_hour, day_end, day_start
 from releve.domain import (
     Address,
-    CacheResource,
     Consent,
     Contact,
     Contract,
@@ -97,7 +96,7 @@ class FakeGateway:
     _curve_cache: dict[tuple[str, Direction, date], list[LoadCurvePoint]] = field(
         default_factory=dict
     )
-    deleted: list[tuple[str, CacheResource, date | None, date | None]] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
 
     def _charge(
         self, bucket: str, endpoint: str, start: date | None = None, end: date | None = None
@@ -246,16 +245,9 @@ class FakeGateway:
         self._charge(RTE_BUCKET, "edf_tempo_days")
         return TempoSeason({TempoColor.BLUE: 200, TempoColor.WHITE: 40, TempoColor.RED: 22})
 
-    def delete_cache(
-        self,
-        usage_point: str,
-        resource: CacheResource,
-        *,
-        start: date | None = None,
-        end: date | None = None,
-    ) -> None:
-        self._charge(usage_point, f"delete_{resource}", start, end)
-        self.deleted.append((usage_point, resource, start, end))
+    def delete_cache(self, usage_point: str) -> None:
+        self._charge(usage_point, "delete_cache")
+        self.deleted.append(usage_point)
 
 
 @dataclass

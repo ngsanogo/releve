@@ -11,10 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "releve"
 ALLOWED_HTTPX = {
     SRC / "gateway.py",
-    SRC / "gateway_v2.py",
     SRC / "exporters" / "influxdb.py",
 }
-GATEWAY_CLIENTS = [("gateway.py", "GatewayClient"), ("gateway_v2.py", "GatewayV2Client")]
+GATEWAY_CLIENTS = [("gateway.py", "GatewayClient")]
 
 
 def _imports_httpx2(tree: ast.AST) -> bool:

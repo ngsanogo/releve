@@ -74,8 +74,7 @@ def render_metrics(
     buckets = [up.id for up in settings.usage_points]
     if settings.sync.rte_signals:
         buckets.append(RTE_BUCKET)
-    if settings.gateway.version == 2:  # calls past its cache, shared by the whole account
-        buckets.append(ACCOUNT_BUCKET)
+    buckets.append(ACCOUNT_BUCKET)  # calls past the gateway's cache, shared by the account
     for bucket in buckets:
         usage = governor.usage(bucket)
         calls.add(usage.used, bucket=bucket)

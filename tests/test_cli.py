@@ -15,7 +15,6 @@ from releve.clock import paris_today, utc_now
 from releve.config import default_config_path
 from releve.domain import Dataset
 from releve.gateway import GatewayClient
-from releve.gateway_v2 import GatewayV2Client, open_gateway
 from releve.store import HaBoundary, Store
 from releve.sync import exclusive_pass
 from tests.conftest import PDL
@@ -27,7 +26,7 @@ TODAY = paris_today(utc_now())  # the CLI runs on the real clock
 def config(tmp_path: Path, history_days: int = 3) -> Path:
     path = tmp_path / "config.yaml"
     path.write_text(
-        "gateway:\n  version: 1\n  token: test-token\n  prefer_cache: false\n"
+        "gateway:\n  token: test-token\n  prefer_cache: false\n"
         f'usage_points:\n  - id: "{PDL}"\n    contract: false\n'
         f"sync:\n  history_days: {history_days}\n  rte_signals: false\n"
         f"storage:\n  path: {tmp_path / 'cache.db'}\n",
@@ -36,21 +35,15 @@ def config(tmp_path: Path, history_days: int = 3) -> Path:
     return path
 
 
+DAILY = f"/api/enedis/consumption/daily/{PDL}"
+
+
+def ok(data: object) -> dict[str, Any]:
+    return {"success": True, "data": data, "error": None}
+
+
 def allow_consent(gateway: HttpDouble) -> None:
-    gateway.on(
-        f"/valid_access/{PDL}",
-        json={
-            "valid": True,
-            "information": "",
-            "consent_expiration_date": "2029-01-01T00:00:00",
-            "call_number": 1,
-            "quota_reached": False,
-            "quota_limit": 50,
-            "quota_reset_at": "2026-09-13T23:59:59",
-            "last_call": None,
-            "ban": False,
-        },
-    )
+    gateway.on("/api/pdl", json=ok([{"usage_point_id": PDL, "name": "Home", "is_active": True}]))
 
 
 @pytest.fixture
@@ -58,10 +51,10 @@ def gateway(monkeypatch: pytest.MonkeyPatch) -> HttpDouble:
     """Route the CLI's gateway client to an HTTP double."""
     double = HttpDouble()
 
-    def with_double(*args: Any, **kwargs: Any) -> GatewayClient | GatewayV2Client:
-        return open_gateway(*args, transport=double.transport, **kwargs)
+    def with_double(*args: Any, **kwargs: Any) -> GatewayClient:
+        return GatewayClient(*args, transport=double.transport, **kwargs)
 
-    monkeypatch.setattr("releve.cli.open_gateway", with_double)
+    monkeypatch.setattr("releve.cli.GatewayClient", with_double)
     return double
 
 
@@ -95,22 +88,18 @@ def test_sync_then_status(
 ) -> None:
     path = config(tmp_path)
     start, end = TODAY - timedelta(days=3), TODAY
-    payload = {
-        "meter_reading": {
-            "interval_reading": [
-                {"date": str(start + timedelta(days=n)), "value": "5000"} for n in range(3)
-            ]
-        }
-    }
+    points = [{"v": "5000", "d": str(start + timedelta(days=n))} for n in range(3)]
+    measure = {"grandeurMetier": "CONS", "grandeurPhysique": "EA", "unite": "Wh", "points": points}
     allow_consent(gateway)
-    gateway.on(f"/daily_consumption/{PDL}/start/{start}/end/{end}", json=payload)
+    gateway.on(DAILY, json=ok({"idPrm": PDL, "grandeur": [measure]}))
     assert main(["sync", "-c", str(path)]) == EXIT_OK
     assert f"✔ {PDL}: consent ok, daily_consumption +3" in capsys.readouterr().out
 
     assert main(["status", "-c", str(path)]) == EXIT_OK
     out = capsys.readouterr().out
     assert "calls today  : 2/45" in out
-    assert "account (calls past the V2 gateway's cache)" not in out  # a V1 configuration
+    assert "account (calls past the gateway's cache, shared by every usage point)" in out
+    assert "calls today  : 1/45" in out  # the daily data, asked past the cache
     assert "consent      : valid" in out
     assert f"daily_consumption : newest {end - timedelta(days=1)}, 0 days still to fetch" in out
     assert "confirmed gaps" not in out
@@ -125,21 +114,48 @@ def test_status_names_confirmed_gaps(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert "1 confirmed gaps" in out
 
 
-def test_status_on_v2_shows_the_account_budget(
+def test_a_configuration_written_for_the_historical_gateway_is_refused_with_what_to_do(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Its address now serves web pages: every pass would fail on an answer nobody can read."""
     path = config(tmp_path)
-    path.write_text(path.read_text(encoding="utf-8").replace("  version: 1\n", ""), "utf-8")
-    assert main(["status", "-c", str(path)]) == EXIT_OK
-    out = capsys.readouterr().out
-    assert "account (calls past the V2 gateway's cache, shared by every usage point)" in out
+    text = path.read_text(encoding="utf-8")
+    old = "gateway:\n  version: 1\n  base_url: https://www.myelectricaldata.fr\n"
+    path.write_text(text.replace("gateway:\n", old), encoding="utf-8")
+
+    assert main(["check", "-c", str(path)]) == EXIT_CONFIG
+
+    err = capsys.readouterr().err
+    assert "gateway.version: only 2 is left — the historical gateway (1) has closed" in err
+    assert "gateway.base_url: the historical gateway's address, which has closed" in err
+    path.write_text(text.replace("gateway:\n", "gateway:\n  version: 2\n"), encoding="utf-8")
+    assert main(["check", "-c", str(path)]) == EXIT_OK  # the files that name it still load
+    assert "gateway       : https://www.v2.myelectricaldata.fr/api (token set)" in (
+        capsys.readouterr().out
+    )
+
+
+def test_purge_cache_deletes_the_whole_remote_cache_of_a_usage_point(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], gateway: HttpDouble
+) -> None:
+    path = str(config(tmp_path))
+    remote = f"/api/enedis/cache/{PDL}"
+    gateway.on(remote, method="DELETE", json=ok({"success": True, "deleted_keys": 3}))
+
+    assert main(["purge-cache", "-c", path, PDL]) == EXIT_OK
+    assert main(["purge-cache", "-c", path, PDL, "--resource", "all"]) == EXIT_OK  # as before
+
+    assert gateway.calls(remote, method="DELETE") == 2
+    assert f"✔ purged the remote cache of {PDL}" in capsys.readouterr().out
+    assert main(["purge-cache", "-c", path, "1234"]) == EXIT_CONFIG  # not a PDL: nothing sent
+    gateway.on(remote, method="DELETE", status=500, text="oops")
+    assert main(["purge-cache", "-c", path, PDL]) == EXIT_FAILURES
 
 
 def test_a_failing_sync_exits_1_and_a_busy_one_exits_3(tmp_path: Path, gateway: HttpDouble) -> None:
     path = config(tmp_path, history_days=1)
-    start = TODAY - timedelta(days=1)
     allow_consent(gateway)
-    gateway.on(f"/daily_consumption/{PDL}/start/{start}/end/{TODAY}", status=403, json={})
+    gateway.on(DAILY, status=403, json={})
     assert main(["sync", "-c", str(path)]) == EXIT_FAILURES
     Store.open(tmp_path / "cache.db")
     with exclusive_pass(tmp_path / "cache.db"):

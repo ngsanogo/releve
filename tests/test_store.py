@@ -147,7 +147,7 @@ def test_reservations_stop_at_the_budget_and_resume_at_utc_midnight(store: Store
 
 
 def test_a_shared_bucket_caps_every_bucket_reserving_in_it(store: Store) -> None:
-    """The V2 gateway's 50 daily calls past its cache are per account, not per usage point."""
+    """The gateway's 50 daily calls past its cache are per account, not per usage point."""
 
     def shared(bucket: str, at: datetime = NOW) -> int | Refusal:
         return store.reserve_call(
@@ -454,7 +454,7 @@ def test_a_commit_that_fails_leaves_no_transaction_open(tmp_path: Path) -> None:
 
 
 def test_a_contract_answer_lacking_a_field_keeps_the_known_one(store: Store) -> None:
-    """V2 answers no off-peak hours, status or meter type where V1 did: never erased."""
+    """The gateway answers no off-peak hours, status or meter type; known ones are never erased."""
     known = Contract(
         PDL,
         segment="C5",

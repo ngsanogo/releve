@@ -7,7 +7,7 @@
     releve serve         the daemon: a sync pass every interval, plus the web interface
     releve ha-boundary   show or set where Home Assistant series begin
     releve backup        write a consistent copy of the database
-    releve purge-cache   delete MyElectricalData's remote cache for a usage point
+    releve purge-cache   delete all MyElectricalData caches for a usage point
     releve version
 
 The configuration file is `--config`, else `$RELEVE_CONFIG`, else
@@ -41,11 +41,10 @@ from releve.config import (
     load_settings,
     resolve_config_path,
 )
-from releve.domain import CacheResource
 from releve.errors import ConfigError, GatewayError, StoreError, SyncAlreadyRunningError
 from releve.exporters import build_exporters
 from releve.exporters.home_assistant import SINK_PREFIX as HA_SINK_PREFIX
-from releve.gateway_v2 import open_gateway
+from releve.gateway import GatewayClient
 from releve.quota import ACCOUNT_BUCKET, RTE_BUCKET, QuotaGovernor
 from releve.scheduler import Scheduler
 from releve.store import HaBoundary, Store
@@ -137,21 +136,14 @@ def _parser() -> argparse.ArgumentParser:
         parents=[common],
         help="delete MyElectricalData's remote cache for a usage point",
         description=(
-            "Asks MyElectricalData to drop its encrypted 30-day cache for a resource. "
-            "Counts against the daily quota. The local SQLite cache is never touched."
+            "Asks MyElectricalData to drop everything it caches for the usage point: it then "
+            "asks Enedis again. Counts against the daily budget. The local SQLite cache is "
+            "never touched."
         ),
     )
     purge.add_argument("usage_point", help="14-digit PDL")
-    purge.add_argument(
-        "--resource",
-        default=CacheResource.ALL.value,
-        choices=[resource.value for resource in CacheResource],
-        help="what to delete (default: all)",
-    )
-    purge.add_argument(
-        "--start", type=date.fromisoformat, help="inclusive start for dated resources"
-    )
-    purge.add_argument("--end", type=date.fromisoformat, help="exclusive end for dated resources")
+    # All of it is the one thing the gateway deletes; the option stays for scripts that say so.
+    purge.add_argument("--resource", default="all", choices=["all"], help=argparse.SUPPRESS)
     purge.set_defaults(handler=_purge_cache)
 
     commands.add_parser("version", help="print the version").set_defaults(
@@ -189,7 +181,7 @@ def _check(args: argparse.Namespace) -> int:
     print(f"database      : {settings.storage.path}")
     gateway = settings.gateway
     token = "set" if gateway.token.get_secret_value() else "MISSING"
-    print(f"gateway       : V{gateway.version} {gateway.base_url} (token {token})")
+    print(f"gateway       : {gateway.base_url} (token {token})")
     print(f"quota         : {gateway.daily_call_budget} calls per day per usage point")
     sync = settings.sync
     rte = "with" if sync.rte_signals else "without"
@@ -222,7 +214,7 @@ def _sync(args: argparse.Namespace) -> int:
     settings = _settings(args).require_runnable()
     store = Store.open(settings.storage.path)
     governor = QuotaGovernor(store, settings.gateway.daily_call_budget)
-    with open_gateway(settings.gateway, governor) as gateway:
+    with GatewayClient(settings.gateway, governor) as gateway:
         try:
             report = run_pass(settings, gateway, store, build_exporters(settings))
         except SyncAlreadyRunningError as exc:
@@ -263,9 +255,8 @@ def _status(args: argparse.Namespace) -> int:
     if settings.sync.rte_signals:
         print(f"rte (Tempo/Ecowatt), last success {format_paris(successes.get(RTE_BUCKET))}")
         _print_quota(governor, RTE_BUCKET)
-    if settings.gateway.version == 2:
-        print("account (calls past the V2 gateway's cache, shared by every usage point)")
-        _print_quota(governor, ACCOUNT_BUCKET)
+    print("account (calls past the gateway's cache, shared by every usage point)")
+    _print_quota(governor, ACCOUNT_BUCKET)
     for cursor in store.export_cursors():
         delivered = format_paris(cursor.exported_at)
         print(f"export {cursor.sink}: delivered up to run {cursor.run_id} at {delivered}")
@@ -280,7 +271,7 @@ def _serve(args: argparse.Namespace) -> int:
     store = Store.open(settings.storage.path)
     governor = QuotaGovernor(store, settings.gateway.daily_call_budget)
     exporters = build_exporters(settings)
-    with open_gateway(settings.gateway, governor) as gateway:
+    with GatewayClient(settings.gateway, governor) as gateway:
 
         def one_pass() -> datetime | None:
             try:
@@ -354,20 +345,15 @@ def _purge_cache(args: argparse.Namespace) -> int:
     settings = _settings(args).require_runnable()
     if not re.fullmatch(r"\d{14}", args.usage_point):
         raise ConfigError(f"{args.usage_point!r} is not a 14-digit PDL")
-    resource = CacheResource(args.resource)
-    if resource.needs_dates and (args.start is None or args.end is None):
-        raise ConfigError(f"{resource}: --start and --end are required")
-    if not resource.needs_dates and (args.start is not None or args.end is not None):
-        raise ConfigError(f"{resource}: does not take a date range")
     store = Store.open(settings.storage.path)
     governor = QuotaGovernor(store, settings.gateway.daily_call_budget)
-    with open_gateway(settings.gateway, governor) as gateway:
+    with GatewayClient(settings.gateway, governor) as gateway:
         try:
-            gateway.delete_cache(args.usage_point, resource, start=args.start, end=args.end)
+            gateway.delete_cache(args.usage_point)
         except GatewayError as exc:
             print(f"✘ {exc}", file=sys.stderr)
             return EXIT_FAILURES
-    print(f"✔ purged remote cache {resource} for {args.usage_point}")
+    print(f"✔ purged the remote cache of {args.usage_point}")
     return EXIT_OK
 
 

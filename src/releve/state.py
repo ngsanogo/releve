@@ -31,7 +31,7 @@ def state(store: Store, up: UsagePointSettings, today: date) -> dict[str, Any]:
             "call_number": consent.call_number,
         }
     if up.contract and (contract := store.contract(up.id)):
-        # Enedis text stays as cached; a V2 JSON schedule is summarised for readers.
+        # Enedis text stays as cached; the gateway's JSON schedule is summarised for readers.
         hours = contract.offpeak_hours
         if hours and hours.lstrip().startswith("{"):
             parsed = OffpeakHours.parse(hours)

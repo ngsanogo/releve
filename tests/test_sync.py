@@ -761,7 +761,7 @@ def test_days_the_gateway_should_hold_by_now_are_a_problem_not_awaited(
     """Observed live from 2026-11-25: the historical gateway answered 404 for two weeks and
     more, journaled each pass as « not published yet » — a successful pass. Enedis publishes
     a day by the next morning: past that, a day the gateway has not delivered is its failure,
-    and says so — whether it answers 404 (V1) or an empty success (V2 does for daily data)."""
+    and says so — whether it answers 404 or an empty success (as it does for daily data)."""
     settings = make_settings(
         database, usage_points=[{"id": PDL, "contract": False}], sync={"history_days": 30}
     )

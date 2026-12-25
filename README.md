@@ -105,7 +105,7 @@ unnoticed.
 
 ```yaml
 gateway:
-  token: "…"                    # your V2 account's client secret
+  token: "…"                    # your gateway account's client secret
 usage_points:
   - id: "01234567890123"        # your PDL, quoted
     consumption: true           # daily energy
@@ -122,8 +122,8 @@ exporters:
 
 ### The gateway
 
-releve reads the V2 gateway, `https://www.v2.myelectricaldata.fr/api`. Create an
-account there, give Enedis' consent for your meter from it, and set
+releve reads MyElectricalData's gateway, `https://www.v2.myelectricaldata.fr/api`.
+Create an account there, give Enedis' consent for your meter from it, and set
 `gateway.token` to the account's **client secret** (*Settings → API*); the
 client id is not needed. The gateway's quotas are per account and per UTC day:
 50 calls that reach Enedis — Ecowatt always does — and 1000 it serves from its
@@ -131,21 +131,20 @@ cache, which `prefer_cache` lets it use. releve counts the former in an
 `account` bucket that every usage point shares, within `daily_call_budget`
 (`releve status`, `/metrics`).
 
-**Coming from the historical gateway** (`www.myelectricaldata.fr`, *V1*): it has
-served no Enedis data since 2026-11-25, as Enedis retired the APIs it relayed.
-Its tokens are refused by V2, which needs its own account and consent. Replace
-the token with the V2 client secret, drop any `base_url` set to the old address,
-and restart: releve asks again for every day it is missing, within the history
-the gateway keeps (three years of daily data, two of load curve). The V2 gateway
-deletes a usage point's whole remote cache only (`releve purge-cache` with
-`all`). `gateway.version: 1` still selects the old gateway, for its Tempo and
-Ecowatt, until it closes.
+**Coming from the historical gateway** (`www.myelectricaldata.fr`, *V1*): it
+served no Enedis data after 2026-11-25, when Enedis retired the APIs it relayed,
+and has closed since. Its tokens are refused by this one, which needs its own
+account and consent. Replace the token with the new account's client secret,
+remove `gateway.version: 1` and any `base_url` set to the old address — releve
+refuses to start on either, and says so — and restart: releve asks again for
+every day it is missing, within the history the gateway keeps (three years of
+daily data, two of load curve). The cache is kept: nothing already read is lost.
 
-V2's Enedis contract often has an empty `comptage`, so no off-peak hours come
-from the meter. Set them on the V2 dashboard for the PDL, or in config as
-`usage_points[].offpeak_hours` (Enedis notation `HC (22H00-6H00)`, or V2's JSON
-with seasonal winter / summer ranges). Without them, yesterday's peak / off-peak
-split stays unknown.
+The gateway's Enedis contract often has an empty `comptage`, so no off-peak
+hours come from the meter. Set them on the gateway's dashboard for the PDL, or
+in config as `usage_points[].offpeak_hours` (Enedis notation `HC (22H00-6H00)`,
+or the gateway's JSON with seasonal winter / summer ranges). Without them,
+yesterday's peak / off-peak split stays unknown.
 
 ## Exporters
 
@@ -212,8 +211,8 @@ rolling totals are deliberately not statistics.
 ## Web interface and API
 
 `releve serve` runs the sync passes and a small read-only web page: freshness,
-days still to fetch, confirmed gaps, per-usage-point quota and (on V2) the
-shared account budget, exports and the journal. It also serves:
+days still to fetch, confirmed gaps, per-usage-point quota and the shared
+account budget, exports and the journal. It also serves:
 
 - `GET /api/v1/usage-points` — the configured usage points, their datasets, last
   successful sync, and per-dataset newest day / missing count / confirmed gaps
@@ -272,7 +271,7 @@ releve status        freshness, days still to fetch, quota, exports
 releve serve         the daemon and the web interface
 releve ha-boundary   show or set Home Assistant series boundaries
 releve backup        write a consistent copy of the database
-releve purge-cache   delete MyElectricalData's remote cache for a PDL
+releve purge-cache   delete all MyElectricalData caches for a PDL
 releve version
 ```
 

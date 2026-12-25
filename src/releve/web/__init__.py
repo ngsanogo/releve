@@ -147,9 +147,7 @@ def create_app(
             "usage_points": views,
             "budget": governor.daily_budget,
             "rte_quota": governor.usage(RTE_BUCKET) if settings.sync.rte_signals else None,
-            "account_quota": (
-                governor.usage(ACCOUNT_BUCKET) if settings.gateway.version == 2 else None
-            ),
+            "account_quota": governor.usage(ACCOUNT_BUCKET),
             "tempo": next(iter(store.tempo(today, tomorrow)), None),
             "ecowatt": next(iter(store.ecowatt(today, tomorrow)), None),
             "tempo_season": (

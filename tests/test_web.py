@@ -217,7 +217,7 @@ def test_bad_api_requests_get_a_json_400(
 def test_metrics(client: TestClient) -> None:
     body = client.get("/metrics").text
     assert 'releve_gateway_daily_budget{bucket="rte"} 45' in body
-    assert 'releve_gateway_calls_today{bucket="account"} 0' in body  # V2: shared by all
+    assert 'releve_gateway_calls_today{bucket="account"} 0' in body  # shared by all
     assert f'releve_gateway_blocked_until_timestamp_seconds{{bucket="{PDL}"}} 1789214400' in body
     assert f'releve_missing_days{{usage_point="{PDL}",dataset="daily_consumption"}} 364' in body
     assert f'releve_confirmed_gaps{{usage_point="{PDL}",dataset="daily_consumption"}} 0' in body

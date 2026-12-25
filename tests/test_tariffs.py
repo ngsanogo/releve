@@ -33,7 +33,7 @@ def test_offpeak_hours_parse_overnight_and_split_ranges() -> None:
 def test_v2_and_colon_schedules_parse() -> None:
     assert OffpeakHours.parse("22h30-06h30") is not None
     assert OffpeakHours.parse('{"default":"22:00-06:00"}') is not None
-    assert OffpeakHours.from_v2(["02:00-07:00", "12:00-14:00"]) is not None
+    assert OffpeakHours.from_account(["02:00-07:00", "12:00-14:00"]) is not None
 
 
 @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ def test_a_schedule_padded_with_blanks_is_read_in_linear_time() -> None:
 
 def test_seasonal_offpeak_follows_the_paris_day() -> None:
     """TURPE 7: summer 1 April-31 October, winter the rest, after `since`."""
-    schedule = OffpeakHours.from_v2(
+    schedule = OffpeakHours.from_account(
         {
             "ranges": ["22:00-06:00"],
             "seasons": {
