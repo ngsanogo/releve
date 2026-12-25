@@ -24,9 +24,26 @@ container images keep the licence their label names.
   narrower: `releve purge-cache <PDL>` does that, and `--resource all` is still
   accepted.
 
+- **Breaking:** what the historical gateway alone told about a consent — its
+  end date, its own count of calls and quota, a ban. The gateway tells whether
+  its account may read the usage point and nothing more, so these were empty
+  or constant, `quota_reached: false` included while the quota was spent:
+  - `GET /api/v1/usage-points/{pdl}/consent` answers `usage_point`, `valid`
+    and `information`;
+  - the published state (API and MQTT) keeps `consent_valid` and loses
+    `consent_banned`, `consent_expires_at`, `quota_reached`, `quota_limit` and
+    `call_number` — the calls and blocks of the day are in `/metrics` and
+    `releve status`;
+  - the metric `releve_consent_expires_timestamp_seconds`, which nothing
+    filled: alert on `releve_consent_granted == 0`;
+  - the integration's *Consent expiry* and *Gateway calls today* sensors,
+    forever unknown: they are removed from Home Assistant's entity registry.
+
 ### Changed
 - `releve check` prints the gateway's address without a version; `releve
   status`, the web page and `/metrics` always show the account's shared budget.
+- `releve status` and a usage point's page say why a consent is invalid, in
+  place of an expiry that was always empty.
 
 ## [0.6.1] - 2026-12-25
 

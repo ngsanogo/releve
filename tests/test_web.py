@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -225,51 +225,21 @@ def test_metrics(client: TestClient) -> None:
     assert "e+" not in body  # timestamps are never rounded into scientific notation
 
 
-def test_metrics_say_when_consent_runs_out(client: TestClient, store: Store) -> None:
-    """Consent expires on a date: an alert can fire weeks before syncing stops."""
+def test_metrics_say_whether_the_gateway_lets_releve_read_the_usage_point(
+    client: TestClient, store: Store
+) -> None:
+    """The gateway keeps no end date for a consent: what can be alerted on is its refusal."""
     assert "releve_consent_granted{" not in client.get("/metrics").text  # nothing cached yet
-    store.upsert_consent(
-        Consent(
-            PDL,
-            valid=True,
-            expires_at=datetime(2027, 3, 1, tzinfo=UTC),
-            call_number=3,
-            quota_limit=50,
-            quota_reached=False,
-            quota_reset_at=None,
-            last_call_at=NOW,
-            banned=False,
-            information="",
-        ),
-        at=NOW,
-    )
+    store.upsert_consent(Consent(PDL, valid=True, information=""), at=NOW)
     body = client.get("/metrics").text
     assert "# TYPE releve_consent_granted gauge" in body
     assert f'releve_consent_granted{{usage_point="{PDL}"}} 1' in body
-    assert f'releve_consent_expires_timestamp_seconds{{usage_point="{PDL}"}} 1803859200' in body
+    assert "releve_consent_expires_timestamp_seconds" not in body  # nothing could fill it
 
-
-def test_metrics_report_a_refused_consent_without_an_expiry(
-    client: TestClient, store: Store
-) -> None:
-    store.upsert_consent(
-        Consent(
-            PDL,
-            valid=True,
-            expires_at=None,
-            call_number=None,
-            quota_limit=None,
-            quota_reached=False,
-            quota_reset_at=None,
-            last_call_at=None,
-            banned=True,
-            information="banned upstream",
-        ),
-        at=NOW,
-    )
-    body = client.get("/metrics").text
-    assert f'releve_consent_granted{{usage_point="{PDL}"}} 0' in body
-    assert "releve_consent_expires_timestamp_seconds{" not in body
+    store.upsert_consent(Consent(PDL, valid=False, information="inactive on the account"), at=NOW)
+    assert f'releve_consent_granted{{usage_point="{PDL}"}} 0' in client.get("/metrics").text
+    page = client.get(f"/usage-points/{PDL}").text
+    assert '<span class="failed">invalid</span> — inactive on the account' in page
 
 
 def test_health_reflects_the_scheduler(
@@ -384,21 +354,7 @@ def test_the_state_api_with_everything_a_usage_point_can_publish(
             for n in range(1, 49)
         ],
     )
-    store.upsert_consent(
-        Consent(
-            PDL,
-            valid=True,
-            expires_at=datetime(2027, 3, 1, tzinfo=UTC),
-            call_number=12,
-            quota_limit=50,
-            quota_reached=False,
-            quota_reset_at=None,
-            last_call_at=NOW,
-            banned=False,
-            information="",
-        ),
-        at=NOW,
-    )
+    store.upsert_consent(Consent(PDL, valid=True, information=""), at=NOW)
     store.upsert_contract(
         Contract(
             PDL,
@@ -420,11 +376,6 @@ def test_the_state_api_with_everything_a_usage_point_can_publish(
 
     assert api.get(f"/api/v1/usage-points/{PDL}/state").json() == {
         "consent_valid": True,
-        "consent_banned": False,
-        "consent_expires_at": "2027-03-01T00:00:00+00:00",
-        "quota_reached": False,
-        "quota_limit": 50,
-        "call_number": 12,
         "subscribed_power": "9 kVA",
         "distribution_tariff": "BTINFCUST",
         "offpeak_hours": "HC (22H00-6H00)",
@@ -442,8 +393,11 @@ def test_the_state_api_with_everything_a_usage_point_can_publish(
         "production_last_30_days_kwh": None,
         "latest_production_day": "2026-09-11",
     }
-    consent = api.get(f"/api/v1/usage-points/{PDL}/consent").json()
-    assert consent["expires_at"] == "2027-03-01T00:00:00+00:00"
+    assert api.get(f"/api/v1/usage-points/{PDL}/consent").json() == {
+        "usage_point": PDL,
+        "valid": True,
+        "information": "",
+    }
     assert api.get(f"/api/v1/usage-points/{PDL}/contract").json()["subscribed_power"] == "9 kVA"
 
 

@@ -74,12 +74,6 @@
       "last_success": {
         "name": "Last successful sync"
       },
-      "consent_expires_at": {
-        "name": "Consent expiry"
-      },
-      "call_number": {
-        "name": "Gateway calls today"
-      },
       "subscribed_power": {
         "name": "Subscribed power"
       },

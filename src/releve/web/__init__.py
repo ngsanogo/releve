@@ -137,7 +137,7 @@ def create_app(
                     ],
                     governor.usage(up.id),
                     successes.get(up.id),
-                    None if consent is None else consent.granted,
+                    None if consent is None else consent.valid,
                     None if contract is None else contract.distribution_tariff,
                 )
             )
@@ -283,7 +283,7 @@ def create_app(
         consent = store.consent(up.id)
         if consent is None:
             raise HTTPException(404, "consent not cached yet")
-        return JSONResponse(_public(asdict(consent)))
+        return JSONResponse(asdict(consent))
 
     def api_contract(request: Request) -> Response:
         up = _known_usage_point(request, usage_points)
@@ -474,14 +474,6 @@ def _date_range(request: Request) -> tuple[date, date]:
 
 def _iso(moment: datetime | None) -> str | None:
     return moment.isoformat() if moment is not None else None
-
-
-def _public(payload: dict[str, object]) -> dict[str, object]:
-    """JSON-friendly view of a domain object with datetimes as ISO text."""
-    return {
-        key: value.isoformat() if isinstance(value, datetime) else value
-        for key, value in payload.items()
-    }
 
 
 async def _http_error(request: Request, exc: HTTPException) -> Response:

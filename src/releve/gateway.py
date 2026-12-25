@@ -135,7 +135,7 @@ _TEMPO_PRICE_KEYS = {
 class Gateway(Protocol):
     """What the sync pass needs from the gateway."""
 
-    def valid_access(self, usage_point: str) -> Consent: ...
+    def consent(self, usage_point: str) -> Consent: ...
 
     def contract(self, usage_point: str) -> Contract: ...
 
@@ -212,8 +212,8 @@ class GatewayClient:
         self._http.close()
 
     # -- endpoints ----------------------------------------------------------------------
-    def valid_access(self, usage_point: str) -> Consent:
-        """Whether the account holds the usage point, active: it keeps no consent dates."""
+    def consent(self, usage_point: str) -> Consent:
+        """Whether the account holds the usage point, active: all the gateway tells of it."""
         payload = self._get(usage_point, "pdl", "/pdl")
         self._remember_pdl_offpeak(payload)
         return parse_consent(payload, usage_point, "/pdl")
@@ -626,18 +626,7 @@ def parse_consent(payload: Any, usage_point: str, path: str) -> Consent:
     else:
         valid = _flag(entry.get("is_active"), path, "is_active")
         information = "" if valid else "the usage point is inactive on the gateway account"
-    return Consent(
-        usage_point,
-        valid=valid,
-        expires_at=None,
-        call_number=None,
-        quota_limit=None,
-        quota_reached=False,
-        quota_reset_at=None,
-        last_call_at=None,
-        banned=False,
-        information=information,
-    )
+    return Consent(usage_point, valid=valid, information=information)
 
 
 def _situations(payload: Any, usage_point: str, path: str) -> list[dict[str, Any]]:

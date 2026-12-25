@@ -22,14 +22,7 @@ def state(store: Store, up: UsagePointSettings, today: date) -> dict[str, Any]:
     """The JSON state of one usage point."""
     payload: dict[str, Any] = {}
     if consent := store.consent(up.id):
-        payload |= {
-            "consent_valid": consent.valid,
-            "consent_banned": consent.banned,
-            "consent_expires_at": consent.expires_at.isoformat() if consent.expires_at else None,
-            "quota_reached": consent.quota_reached,
-            "quota_limit": consent.quota_limit,
-            "call_number": consent.call_number,
-        }
+        payload["consent_valid"] = consent.valid
     if up.contract and (contract := store.contract(up.id)):
         # Enedis text stays as cached; the gateway's JSON schedule is summarised for readers.
         hours = contract.offpeak_hours

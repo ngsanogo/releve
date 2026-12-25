@@ -167,23 +167,16 @@ class TempoPrice:
 
 @dataclass(frozen=True, slots=True)
 class Consent:
-    """What the gateway says about a usage point's consent and quota."""
+    """Whether the gateway lets releve read a usage point, as of its last check.
+
+    The gateway account lists the usage point, active, or it does not: that is all
+    it tells. It keeps no end date for the consent given to Enedis, whose
+    withdrawal shows on the first metering call instead.
+    """
 
     usage_point: str
     valid: bool
-    expires_at: datetime | None
-    call_number: int | None
-    quota_limit: int | None
-    quota_reached: bool
-    quota_reset_at: datetime | None
-    last_call_at: datetime | None
-    banned: bool
-    information: str
-
-    @property
-    def granted(self) -> bool:
-        """Whether the gateway lets releve read this usage point's data."""
-        return self.valid and not self.banned
+    information: str  # why not, when it is not
 
 
 @dataclass(frozen=True, slots=True)

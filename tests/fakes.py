@@ -8,7 +8,7 @@ budget.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx2
@@ -85,7 +85,6 @@ class FakeGateway:
     no_production: bool = False
     failing_windows: set[date] = field(default_factory=set)  # answered 500
     consent_valid: bool = True
-    consent_banned: bool = False
     # The contract's last activation: Enedis refuses any window that starts before it.
     activated_on: date | None = None
     # The day a load curve started being collected, which no contract tells: Enedis
@@ -117,21 +116,14 @@ class FakeGateway:
     def _available(self, start: date, end: date) -> list[date]:
         return [d for d in days(start, end) if d < self.published_until and d not in self.holes]
 
-    def valid_access(self, usage_point: str) -> Consent:
-        self._charge(usage_point, "valid_access")
+    def consent(self, usage_point: str) -> Consent:
+        self._charge(usage_point, "consent")
         if usage_point in self.refused_usage_points:
-            raise AuthError("valid_access: the gateway refused the token (HTTP 403)")
+            raise AuthError("pdl: the gateway refused the client secret (HTTP 403)")
         return Consent(
             usage_point,
             valid=self.consent_valid,
-            expires_at=datetime(2029, 1, 1, tzinfo=UTC),
-            call_number=1,
-            quota_limit=50,
-            quota_reached=False,
-            quota_reset_at=None,
-            last_call_at=None,
-            banned=self.consent_banned,
-            information="" if self.consent_valid else "consent expired",
+            information="" if self.consent_valid else "inactive on the gateway account",
         )
 
     def contract(self, usage_point: str) -> Contract:

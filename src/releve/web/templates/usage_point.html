@@ -9,7 +9,7 @@
   <dl>
     {% if consent %}
     <dt>Consent</dt>
-    <dd>{% if consent.granted %}valid{% else %}<span class="failed">invalid</span>{% endif %}{% if consent.expires_at %} — expires {{ consent.expires_at | paris }}{% endif %}</dd>
+    <dd>{% if consent.valid %}valid{% else %}<span class="failed">invalid</span>{% if consent.information %} — {{ consent.information }}{% endif %}{% endif %}</dd>
     {% endif %}
     {% if contract %}
     <dt>Subscribed power</dt>

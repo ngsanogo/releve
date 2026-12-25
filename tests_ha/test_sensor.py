@@ -77,6 +77,27 @@ async def test_sensors_appear_when_releve_starts_publishing_their_key(
     assert state_of(hass, f"{PDL}_energy_yesterday_kwh") == "6.125"
 
 
+async def test_sensors_only_the_historical_gateway_filled_are_forgotten(
+    hass: HomeAssistant, releve_api: Serve
+) -> None:
+    """A consent's end date and the gateway's own count of calls were told by the
+    historical gateway alone. Their entities, forever unknown, leave the registry —
+    whether releve still publishes the keys (up to 0.6) or not."""
+    releve_api(state={**STATE, "consent_expires_at": None, "call_number": None})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=URL, data={CONF_URL: URL})
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for key in ("consent_expires_at", "call_number", "latest_day"):
+        registry.async_get_or_create("sensor", DOMAIN, f"{PDL}_{key}", config_entry=entry)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert state_of(hass, f"{PDL}_consent_expires_at") is None
+    assert state_of(hass, f"{PDL}_call_number") is None
+    assert state_of(hass, f"{PDL}_latest_day") == "2026-09-11"  # the others stay
+
+
 async def test_no_grid_device_when_releve_has_grid_signals_off(
     hass: HomeAssistant, releve_api: Serve
 ) -> None:

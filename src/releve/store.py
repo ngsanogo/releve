@@ -585,42 +585,33 @@ class Store:
 
     # -- Consent, contract, customer ------------------------------------------------------
     def upsert_consent(self, consent: Consent, *, at: datetime) -> None:
+        """Replace the usage point's consent by the one just checked.
+
+        The table also has what the historical gateway alone told (an end date, its
+        own count of calls, a ban): emptied here and never read. The columns stay
+        until a schema change is needed for something else — dropping them alone
+        would only stop the release before this one from opening the database.
+        """
         with self._write() as conn:
             conn.execute(
                 "INSERT INTO consent ("
-                "  usage_point, checked_at, valid, expires_at, call_number, quota_limit,"
-                "  quota_reached, quota_reset_at, last_call_at, banned, information"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "  usage_point, checked_at, valid, information, quota_reached, banned"
+                ") VALUES (?, ?, ?, ?, 0, 0) "
                 "ON CONFLICT (usage_point) DO UPDATE SET "
                 "checked_at = excluded.checked_at, valid = excluded.valid, "
-                "expires_at = excluded.expires_at, call_number = excluded.call_number, "
-                "quota_limit = excluded.quota_limit, quota_reached = excluded.quota_reached, "
-                "quota_reset_at = excluded.quota_reset_at, last_call_at = excluded.last_call_at, "
-                "banned = excluded.banned, information = excluded.information",
-                (
-                    consent.usage_point,
-                    to_unix(at),
-                    int(consent.valid),
-                    to_unix(consent.expires_at) if consent.expires_at else None,
-                    consent.call_number,
-                    consent.quota_limit,
-                    int(consent.quota_reached),
-                    to_unix(consent.quota_reset_at) if consent.quota_reset_at else None,
-                    to_unix(consent.last_call_at) if consent.last_call_at else None,
-                    int(consent.banned),
-                    consent.information,
-                ),
+                "information = excluded.information, expires_at = NULL, call_number = NULL, "
+                "quota_limit = NULL, quota_reached = 0, quota_reset_at = NULL, "
+                "last_call_at = NULL, banned = 0",
+                (consent.usage_point, to_unix(at), int(consent.valid), consent.information),
             )
 
     def consent(self, usage_point: str) -> Consent | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT usage_point, valid, expires_at, call_number, quota_limit, "
-                "quota_reached, quota_reset_at, last_call_at, banned, information "
-                "FROM consent WHERE usage_point = ?",
+                "SELECT usage_point, valid, information FROM consent WHERE usage_point = ?",
                 (usage_point,),
             ).fetchone()
-        return _consent(row) if row is not None else None
+        return Consent(row[0], bool(row[1]), row[2]) if row is not None else None
 
     def upsert_contract(self, contract: Contract, *, at: datetime) -> None:
         """Store a contract; a term the answer lacks keeps its known value.
@@ -992,35 +983,6 @@ def _boundary(row: tuple[str, str | None, float, str | None]) -> HaBoundary:
     statistic_id, base_day, base_sum, usage_point = row
     day = date.fromisoformat(base_day) if base_day is not None else None
     return HaBoundary(statistic_id, day, base_sum, usage_point)
-
-
-def _consent(
-    row: tuple[str, int, int | None, int | None, int | None, int, int | None, int | None, int, str],
-) -> Consent:
-    (
-        usage_point,
-        valid,
-        expires_at,
-        call_number,
-        quota_limit,
-        quota_reached,
-        quota_reset_at,
-        last_call_at,
-        banned,
-        information,
-    ) = row
-    return Consent(
-        usage_point,
-        bool(valid),
-        from_unix(expires_at) if expires_at is not None else None,
-        call_number,
-        quota_limit,
-        bool(quota_reached),
-        from_unix(quota_reset_at) if quota_reset_at is not None else None,
-        from_unix(last_call_at) if last_call_at is not None else None,
-        bool(banned),
-        information,
-    )
 
 
 def _cache_curve_day(

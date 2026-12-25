@@ -66,10 +66,6 @@ def render_metrics(
         "releve_consent_granted",
         "1 while the gateway lets releve read the usage point, as of its last check.",
     )
-    expires = Family(
-        "releve_consent_expires_timestamp_seconds",
-        "When the usage point's consent expires; absent when the gateway gives no date.",
-    )
 
     buckets = [up.id for up in settings.usage_points]
     if settings.sync.rte_signals:
@@ -95,14 +91,12 @@ def render_metrics(
                 dataset=dataset,
             )
         if (consent := store.consent(up.id)) is not None:
-            granted.add(int(consent.granted), usage_point=up.id)
-            if consent.expires_at is not None:
-                expires.add(to_unix(consent.expires_at), usage_point=up.id)
+            granted.add(int(consent.valid), usage_point=up.id)
 
     for subject, moment in sorted(store.last_success().items()):
         success.add(to_unix(moment), subject=subject)
 
-    families = (info, calls, budget, blocked, latest, missing, gaps, success, granted, expires)
+    families = (info, calls, budget, blocked, latest, missing, gaps, success, granted)
     return "\n".join(line for family in families for line in family.render()) + "\n"
 
 

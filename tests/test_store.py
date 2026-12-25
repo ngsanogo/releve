@@ -14,6 +14,7 @@ import pytest
 
 from releve.clock import day_start, next_utc_midnight, utc_midnight
 from releve.domain import (
+    Consent,
     Contract,
     CustomerResource,
     DailyEnergy,
@@ -131,6 +132,37 @@ def test_a_customer_failure_is_forgotten_once_the_resource_is_cached(store: Stor
 
     assert set(store.customer_failures(PDL)) == {CustomerResource.CONTACT}
     assert store.customer_fetched_at(PDL, CustomerResource.IDENTITY) == NOW
+
+
+def test_a_consent_is_kept_as_the_gateway_last_told_it(store: Store) -> None:
+    assert store.consent(PDL) is None
+    store.upsert_consent(Consent(PDL, valid=True, information=""), at=NOW)
+    refused = Consent(PDL, valid=False, information="inactive on the gateway account")
+    store.upsert_consent(refused, at=NOW + timedelta(hours=4))
+
+    assert store.consent(PDL) == refused
+    assert store.consent(OTHER_PDL) is None
+
+
+def test_a_consent_cached_from_the_historical_gateway_is_still_read(
+    database: Path, store: Store
+) -> None:
+    """Its row holds what that gateway alone told — an end date, its own count of calls.
+    Those columns stay, unread and emptied by the next check: the schema does not change,
+    so the release before this one still opens the database."""
+    told_then = (PDL, int(NOW.timestamp()), int(NOW.timestamp()) + 86400)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute(
+            "INSERT INTO consent VALUES (?, ?, 1, ?, 12, 50, 0, NULL, NULL, 0, '')", told_then
+        )
+
+    assert store.consent(PDL) == Consent(PDL, valid=True, information="")
+
+    store.upsert_consent(Consent(PDL, valid=True, information=""), at=NOW)
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute(
+            "SELECT expires_at, call_number, quota_limit FROM consent"
+        ).fetchall() == [(None, None, None)]
 
 
 def test_an_unusable_path_is_a_store_error(tmp_path: Path) -> None:
