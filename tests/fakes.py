@@ -38,6 +38,7 @@ from releve.errors import (
     GatewayError,
     GatewayUnreachableError,
     NotFoundError,
+    PeriodRefusedError,
     ThrottledError,
     WindowRejectedError,
 )
@@ -107,7 +108,7 @@ class FakeGateway:
         if start is not None and start in self.refused_windows:
             raise WindowRejectedError(f"{endpoint}: the gateway refused the window (HTTP 400)")
         if start is not None and self.activated_on is not None and start < self.activated_on:
-            raise WindowRejectedError(f"{endpoint}: the gateway refused the window (HTTP 400)")
+            raise PeriodRefusedError(f"{endpoint}: Enedis refused the window (ADAM-ERR0123)")
         if start is not None and (self.dark or start in self.unpublished_windows):
             raise NotFoundError(f"{endpoint}: the gateway holds nothing for it (HTTP 404)")
         if start is not None and start in self.failing_windows:
@@ -186,7 +187,7 @@ class FakeGateway:
     ) -> list[LoadCurvePoint]:
         self._charge(usage_point, f"{direction}_load_curve", start, end)
         if self.collected_from is not None and start < self.collected_from:
-            raise WindowRejectedError("load curve: Enedis refused the window (ADAM-ERR0191)")
+            raise PeriodRefusedError("load curve: Enedis refused the window (ADAM-ERR0191)")
         if not use_cache:
             self.uncached_calls.append((usage_point, f"{direction}_load_curve", start, end))
         if self.throttled_curves:

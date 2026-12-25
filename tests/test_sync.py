@@ -646,6 +646,121 @@ def test_a_window_refused_for_its_oldest_days_keeps_the_days_enedis_holds(
     assert len(windows) == 2 + (1 + 6) + 2
 
 
+def test_a_load_curve_collected_since_two_days_is_read_from_its_first_day(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    """Who turns the load curve on at Enedis installs releve the same week. Enedis refuses
+    the newest window whole, as it starts before the collection did, and no later day is
+    there yet to tell that refusal from a dataset that never worked: for up to a week each
+    pass failed and brought nothing. The window's newest day is asked alone; held, it is the
+    later day the search by halves needs."""
+    settings = make_settings(
+        database,
+        usage_points=[
+            {"id": PDL, "consumption": False, "consumption_detail": True, "contract": False}
+        ],
+        sync={"history_days": 7},
+    )
+    collected_from = TODAY - timedelta(days=2)
+    gateway = gateway_for(governor, clock, collected_from=collected_from)
+
+    (outcome,) = run_pass(settings, gateway, store, [], clock).outcomes
+
+    assert outcome.ok, outcome.detail
+    held = store.days_with_data(PDL, Dataset.CURVE_CONSUMPTION, date.min, TODAY)
+    assert held == {TODAY - timedelta(days=2), TODAY - timedelta(days=1)}
+    gaps = store.confirmed_gaps(PDL, Dataset.CURVE_CONSUMPTION, date.min, date.max)
+    assert gaps == {TODAY - timedelta(days=age) for age in range(3, 8)}
+    assert backlog(store, PDL, Dataset.CURVE_CONSUMPTION, 7, TODAY) == []
+    windows = [(start, end) for _, _, start, end in gateway.calls if start is not None]
+    assert len(windows) <= 2 + 7  # the week, its newest day, then the search of six days
+
+    clock.advance(timedelta(hours=4))
+    (later,) = run_pass(settings, gateway, store, [], clock).outcomes
+    assert later.detail == "nothing to fetch"  # found once: not searched again
+
+
+def test_a_load_curve_enedis_never_collected_stays_a_failure_that_costs_two_calls(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    """Its newest day asked alone is refused as well: nothing says the window was refused
+    for its oldest days, and the cause is the user's to fix — the collection to turn on."""
+    settings = make_settings(
+        database,
+        usage_points=[
+            {"id": PDL, "consumption": False, "consumption_detail": True, "contract": False}
+        ],
+        sync={"history_days": 7},
+    )
+    gateway = gateway_for(governor, clock, collected_from=TODAY + timedelta(days=30))
+
+    (outcome,) = run_pass(settings, gateway, store, [], clock).outcomes
+
+    assert not outcome.ok
+    assert "Enedis refused the window (ADAM-ERR0191)" in outcome.detail
+    week, yesterday = TODAY - timedelta(days=7), TODAY - timedelta(days=1)
+    assert [(start, end) for _, _, start, end in gateway.calls if start is not None] == [
+        (week, TODAY),
+        (yesterday, TODAY),
+    ]
+    assert store.confirmed_gaps(PDL, Dataset.CURVE_CONSUMPTION, date.min, date.max) == set()
+    assert len(backlog(store, PDL, Dataset.CURVE_CONSUMPTION, 7, TODAY)) == 7
+
+
+def test_a_refused_window_whose_newest_day_is_not_published_yet_stays_reported(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    """At night yesterday's curve is not there: asked alone it brings nothing, and nothing
+    tells the collection ever started. The refusal is reported until that day comes."""
+    settings = make_settings(
+        database,
+        usage_points=[
+            {"id": PDL, "consumption": False, "consumption_detail": True, "contract": False}
+        ],
+        sync={"history_days": 7},
+    )
+    gateway = gateway_for(governor, clock, collected_from=TODAY - timedelta(days=3))
+    gateway.published_until = TODAY - timedelta(days=1)
+
+    (night,) = run_pass(settings, gateway, store, [], clock).outcomes
+
+    assert not night.ok
+    assert "Enedis refused the window (ADAM-ERR0191)" in night.detail
+    assert len([call for call in gateway.calls if call[2] is not None]) == 2  # no search yet
+
+    gateway.published_until = TODAY
+    clock.advance(timedelta(hours=4))
+    (morning,) = run_pass(settings, gateway, store, [], clock).outcomes
+
+    assert morning.ok, morning.detail
+    held = store.days_with_data(PDL, Dataset.CURVE_CONSUMPTION, date.min, TODAY)
+    assert held == {TODAY - timedelta(days=age) for age in (1, 2, 3)}
+    assert backlog(store, PDL, Dataset.CURVE_CONSUMPTION, 7, TODAY) == []
+
+
+def test_a_meter_activated_this_year_is_read_without_its_contract(
+    database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
+) -> None:
+    """With `contract: false` nothing tells the activation, and the one window of daily
+    data spans the year: refused whole, it never settled — its newest day is always recent
+    — and the meter's daily data never came."""
+    settings = make_settings(
+        database, usage_points=[{"id": PDL, "contract": False}], sync={"history_days": 365}
+    )
+    activated = TODAY - timedelta(days=100)
+    gateway = gateway_for(governor, clock, activated_on=activated)
+
+    (outcome,) = run_pass(settings, gateway, store, [], clock).outcomes
+
+    assert outcome.ok, outcome.detail
+    held = store.days_with_data(PDL, Dataset.DAILY_CONSUMPTION, date.min, TODAY)
+    assert held == {TODAY - timedelta(days=age) for age in range(1, 101)}
+    gaps = store.confirmed_gaps(PDL, Dataset.DAILY_CONSUMPTION, date.min, date.max)
+    assert gaps == {TODAY - timedelta(days=age) for age in range(101, 366)}
+    windows = [(start, end) for _, _, start, end in gateway.calls if start is not None]
+    assert len(windows) <= 2 + 2 * 9  # the year, its newest day, two calls a halving at most
+
+
 def test_a_refused_year_of_daily_data_is_narrowed_in_a_few_calls(
     database: Path, store: Store, governor: QuotaGovernor, clock: FrozenClock
 ) -> None:

@@ -37,6 +37,12 @@ class WindowRejectedError(GatewayError):
     """The date window itself is refused: by the gateway, or by Enedis for its period."""
 
 
+class PeriodRefusedError(WindowRejectedError):
+    """Enedis refuses the window for its period: it starts before what Enedis holds for
+    the meter — its activation, the day a load curve started being collected, the history
+    Enedis keeps. The days after that one are held, and refused along with the others."""
+
+
 class NotFoundError(GatewayError):
     """Nothing is held for the request: not published yet, or never."""
 

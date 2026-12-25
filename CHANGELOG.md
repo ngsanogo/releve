@@ -10,6 +10,19 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+### Fixed
+- A load curve turned on at Enedis within the last week, and the daily data of
+  a meter activated within the year when `contract: false` hides the
+  activation, are read from their first day. Enedis refuses the newest window
+  whole, as it starts before that day, and no later day was there to search
+  it from: every pass failed (`Enedis refused the window`) and brought
+  nothing — for up to a week for the load curve, and for the daily data
+  until the meter was older than the history window.
+  The window's newest day is now asked alone; once it has come, the search by
+  halves finds the first day, and the days before it are confirmed gaps at
+  once. A dataset Enedis holds nothing of is still reported at every pass, at
+  the cost of that one more call.
+
 ### Removed
 - **Breaking:** the client of the historical gateway (`www.myelectricaldata.fr`,
   *V1*). It served no Enedis data after 2026-11-25 and has closed: its address

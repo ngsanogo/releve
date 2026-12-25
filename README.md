@@ -44,8 +44,9 @@ flowchart LR
   Enedis refuses a whole window that starts before its own history — a load
   curve is collected from the day its owner asked for it — so a refused window
   is searched by halves for the first day Enedis holds, and none is given up
-  with the refusal. A day still empty a week later is recorded as a
-  gap and left alone. A load-curve day published only partially is asked for
+  with the refusal: a load curve turned on this week is read from its first
+  day, at the pass that follows its publication. A day still empty a week
+  later is recorded as a gap and left alone. A load-curve day published only partially is asked for
   again, without the gateway's cache, inside the calls made for missing days,
   so it never costs a call of its own. This lasts until the day is complete or
   a week old.

@@ -44,6 +44,7 @@ from releve.errors import (
     GatewayError,
     GatewayUnreachableError,
     NotFoundError,
+    PeriodRefusedError,
     RetryLaterError,
     SyncAlreadyRunningError,
     WindowRejectedError,
@@ -420,11 +421,21 @@ def sync_dataset(
     and so on down to the day the history starts — a handful of calls, even for a
     year of daily data. A half or an older window that ends next to a gap is not
     split: the one call that refuses it settles its days.
+
+    A period Enedis refuses (`PeriodRefusedError`) while the cache holds a later day
+    of the dataset is refused for good, however recent: searched and settled the same
+    way. The newest window has no later day yet: its newest day is asked alone, and
+    the rest follows only if that day came — else the refusal is reported, at the
+    cost of that one call (so answers a load curve Enedis never collected, or one
+    whose first day is not published yet).
     """
     partial = partial_days(store, usage_point, dataset, history_days, today) if missing else set()
     unsettled_from = today - timedelta(days=SETTLE_DAYS - 1)
     owed_before = today - timedelta(days=PUBLISHED_WITHIN_DAYS)
     newest = newest_metering_day(store, usage_point)
+    latest = store.latest_day(usage_point, dataset)
+    # A refused window whose newest day is asked alone: its refusal and its other days.
+    probed: dict[date, tuple[WindowRejectedError, tuple[date, date]]] = {}
     owed: list[date] = []
     changed = 0
     awaiting_publication = False
@@ -454,12 +465,25 @@ def sync_dataset(
             store.add_confirmed_gaps(usage_point, dataset, settled_gaps(asked, (), today, newest))
             continue
         except WindowRejectedError as exc:
-            if not settled:
-                problem = problem or exc
-                continue
-            if len(asked) > 1 and _holds(store, usage_point, dataset, max(asked) + ONE_DAY):
+            period = isinstance(exc, PeriodRefusedError)
+            for_good = settled or (period and latest is not None and max(asked) < latest)
+            if (
+                for_good
+                and len(asked) > 1
+                and _holds(store, usage_point, dataset, asked[0] + ONE_DAY)
+            ):
                 newer, older = asked[: len(asked) // 2], asked[len(asked) // 2 :]
                 windows.extendleft((min(half), max(half) + ONE_DAY) for half in (older, newer))
+                continue
+            if not for_good:
+                if period and len(asked) > 1:
+                    probed[asked[0]] = (exc, (start, asked[0]))
+                    windows.appendleft((asked[0], asked[0] + ONE_DAY))
+                else:
+                    problem = problem or exc
+                continue
+            if not settled:
+                store.add_confirmed_gaps(usage_point, dataset, asked)
                 continue
             delivered, window_changes = set(), 0
         except _STOPS_THE_USAGE_POINT as exc:
@@ -469,6 +493,9 @@ def sync_dataset(
             continue
         changed += window_changes
         newest = max(delivered | ({newest} if newest else set()), default=None)
+        latest = max(delivered | ({latest} if latest else set()), default=None)
+        if start in delivered and start in probed:
+            windows.appendleft(probed.pop(start)[1])
         gaps = settled_gaps(asked, delivered, today, newest)
         store.add_confirmed_gaps(usage_point, dataset, gaps)
         # An empty success owes those days as much as a 404 (daily data is answered so).
@@ -477,6 +504,8 @@ def sync_dataset(
             for day in asked
             if day not in delivered and day < owed_before and (newest is None or day > newest)
         )
+    for refusal, _ in probed.values():  # its newest day did not come: nothing was learnt
+        problem = problem or refusal
     if owed:
         problem = problem or NotFoundError(
             f"{dataset}: the gateway holds nothing for {min(owed)} → {max(owed)} "

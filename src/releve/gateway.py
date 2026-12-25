@@ -33,7 +33,7 @@ How the gateway works, read in its source (releases 2.35.2 and 2.64.2):
   one `ENEDIS_ERROR`, told apart by its message alone: Enedis' 404 for a range
   it has nothing for — every night, until it publishes yesterday's load
   curve — and its refusal of a period are answers (`NotFoundError`,
-  `WindowRejectedError`); anything else is a failure, asked again;
+  `PeriodRefusedError`); anything else is a failure, asked again;
 * the gateway's messages stay out of errors, the journal and logs: they may
   echo personal data. Only its codes, and Enedis' (`ADAM-…`), are repeated.
 
@@ -90,6 +90,7 @@ from releve.errors import (
     GatewayQuotaSpentError,
     GatewayUnreachableError,
     NotFoundError,
+    PeriodRefusedError,
     ThrottledError,
     WindowRejectedError,
 )
@@ -102,10 +103,11 @@ _THROTTLE_FALLBACK = timedelta(hours=1)
 ONE_DAY = timedelta(days=1)
 # An error code worth repeating: the gateway's own codes are short and upper-case.
 _SAFE_CODE = re.compile(r"[A-Z][A-Z0-9_-]{1,39}")
-_BEFORE_ACTIVATION = "ADAM-ERR0123"  # Enedis: the period starts before the meter's activation
-_WINDOW_CODES = frozenset(
-    {"DATE_TOO_OLD", "INVALID_DATE", "INVALID_DATE_FORMAT", "INVALID_DATE_RANGE"}
-)
+# A period that starts too early: before the meter's activation for Enedis, beyond the
+# history Enedis keeps for the gateway. The days of the window after that are refused too.
+_PERIOD_CODES = frozenset({"ADAM-ERR0123", "DATE_TOO_OLD"})
+# A request the gateway finds malformed.
+_WINDOW_CODES = frozenset({"INVALID_DATE", "INVALID_DATE_FORMAT", "INVALID_DATE_RANGE"})
 # What Enedis answered for one range of an `ENEDIS_ERROR`, read at the start of its reason.
 # A period it refuses: before the meter's activation, no load curve collected then, beyond
 # the history it keeps (one refusal under two codes).
@@ -467,7 +469,9 @@ class GatewayClient:
             )
         if code == "NO_DATA":
             return NotFoundError(f"{endpoint}: the gateway holds nothing for it (NO_DATA)")
-        if code in _WINDOW_CODES or code == _BEFORE_ACTIVATION:
+        if code in _PERIOD_CODES:
+            return PeriodRefusedError(f"{endpoint}: the gateway refused the window ({code})")
+        if code in _WINDOW_CODES:
             return WindowRejectedError(f"{endpoint}: the gateway refused the window ({code})")
         if code == "ENEDIS_UNAVAILABLE":
             return GatewayError(f"{endpoint}: Enedis is unavailable (ENEDIS_UNAVAILABLE)")
@@ -504,7 +508,7 @@ def _relayed(endpoint: str, message: str) -> GatewayError:
         return GatewayError(f"{endpoint}: the gateway answered ENEDIS_ERROR")
     refusal = next(filter(None, refused), None)
     if refusal is not None:
-        return WindowRejectedError(f"{endpoint}: Enedis refused the window ({refusal.group()})")
+        return PeriodRefusedError(f"{endpoint}: Enedis refused the window ({refusal.group()})")
     return NotFoundError(f"{endpoint}: Enedis holds nothing for it (404)")
 
 
