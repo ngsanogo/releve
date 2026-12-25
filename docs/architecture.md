@@ -38,8 +38,7 @@ cli                            composition root
 | `migrations/` | Numbered schema scripts; `PRAGMA user_version` records the last applied |
 | `legacy.py` | One-shot upgrade path for DBs still on the old SQLAlchemy layout |
 | `quota.py` | `QuotaGovernor`: reserve before sending, settle after, honor blocks |
-| `gateway.py` | The only HTTP to the V1 gateway (end of life), and the parsing of its answers |
-| `gateway_v2.py` | The same for the V2 gateway, the default; `open_gateway` picks the configured one |
+| `gateway.py` | The only HTTP to the MyElectricalData gateway, and the parsing of its answers |
 | `curve.py` | Load-curve arithmetic, one series day at a time: complete grids, energy per interval |
 | `tariffs.py` | Off-peak hours from the contract; energy split by period |
 | `planning.py` | Missing days, fetch windows, settled gaps — pure functions |
@@ -61,7 +60,7 @@ Assistant (`tests_ha/`).
 1. **Every gateway call is reserved first.** `QuotaGovernor.reserve` checks the
    block and the budget and records the call in one `BEGIN IMMEDIATE`
    transaction. There is no other way to reach the gateway.
-2. **Parsing happens once**, in `gateway.py` or `gateway_v2.py`. Everything downstream receives
+2. **Parsing happens once**, in `gateway.py`. Everything downstream receives
    domain objects it can trust.
 3. **All datetimes are aware.** Instants are stored as unix seconds (UTC); Paris
    civil days as ISO dates. Load-curve points are stamped at the END of their

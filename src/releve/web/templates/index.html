@@ -59,10 +59,8 @@
 <p class="muted">No usage point configured.</p>
 {% endfor %}
 
-{% if account_quota %}
 <p class="muted">Account calls past the gateway's cache today: {{ account_quota.used }}/{{ budget }}
 {% if account_quota.blocked_until %}<span class="blocked">— blocked until {{ account_quota.blocked_until | paris }} ({{ account_quota.blocked_cause }})</span>{% endif %}</p>
-{% endif %}
 
 {% if rte_quota %}
 <p class="muted">Tempo/Ecowatt calls today: {{ rte_quota.used }}/{{ budget }}

@@ -34,15 +34,15 @@ class GatewayUnreachableError(GatewayError):
 
 
 class WindowRejectedError(GatewayError):
-    """The gateway refused the requested date window itself (HTTP 400)."""
+    """The date window itself is refused: by the gateway, or by Enedis for its period."""
 
 
 class NotFoundError(GatewayError):
-    """The gateway holds nothing for the request (HTTP 404): not published yet, or never."""
+    """Nothing is held for the request: not published yet, or never."""
 
 
 class AuthError(GatewayError):
-    """The gateway refused the token for this usage point (HTTP 401/403)."""
+    """The token is refused, or the usage point is not the account's to read."""
 
 
 class RetryLaterError(GatewayError):
@@ -62,7 +62,7 @@ class ThrottledError(RetryLaterError):
 
 
 class GatewayQuotaSpentError(ThrottledError):
-    """Refused UPSTREAM because the gateway's own daily quota is spent (HTTP 409)."""
+    """Refused UPSTREAM because the gateway's own daily quota is spent."""
 
 
 class ExportError(ReleveError):

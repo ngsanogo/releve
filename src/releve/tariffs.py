@@ -1,8 +1,8 @@
 """Tariff periods: off-peak hours from the contract, energy per period.
 
 * Off-peak hours come from the contract, as Enedis publishes them, e.g.
-  "HC (22H00-6H00)" or "HC (1H30-7H30;12H30-14H30)", or from the V2 account's
-  schedule (plain "22h30-06h30", a list of ranges, or seasonal winter/summer).
+  "HC (22H00-6H00)" or "HC (1H30-7H30;12H30-14H30)", or from the gateway
+  account's schedule (plain "22h30-06h30", a list of ranges, or seasonal winter/summer).
   A metering interval belongs to the period its START falls in, in Paris
   wall-clock time.
 * Energy is split only for days whose load curve is a complete grid
@@ -22,7 +22,7 @@ from releve.clock import PARIS
 from releve.curve import intervals
 from releve.domain import LoadCurvePoint, Period
 
-# Enedis "22H00-6H00", V2 "22h30-06h30" / "22:00-06:00", optional minutes.
+# Enedis "22H00-6H00", the gateway "22h30-06h30" / "22:00-06:00", optional minutes.
 # The blanks before the dash belong to the minutes' group: two `\s*` on either
 # side of an optional group would share a run of blanks in every possible way.
 _RANGE = re.compile(r"(\d{1,2})\s*[hH:]\s*(?:(\d{2})\s*)?-\s*(\d{1,2})\s*[hH:]\s*(\d{2})?")
@@ -47,19 +47,19 @@ class OffpeakHours:
 
     @classmethod
     def parse(cls, text: str | None) -> OffpeakHours | None:
-        """Read Enedis' notation or a V2 JSON schedule; None when nothing usable."""
+        """Read Enedis' notation or the gateway's JSON schedule; None when nothing usable."""
         if text is None or not (stripped := text.strip()):
             return None
         if stripped.startswith("{"):
             try:
-                return cls.from_v2(json.loads(stripped))
+                return cls.from_account(json.loads(stripped))
             except json.JSONDecodeError, TypeError, ValueError:
                 return None
-        return cls.from_v2(stripped)
+        return cls.from_account(stripped)
 
     @classmethod
-    def from_v2(cls, raw: Any) -> OffpeakHours | None:
-        """V2's offpeak_hours: a string, a list of ranges, or `{ranges, seasons}`."""
+    def from_account(cls, raw: Any) -> OffpeakHours | None:
+        """The gateway account's schedule: a string, a list of ranges, or `{ranges, seasons}`."""
         if raw is None or raw == "":
             return None
         if isinstance(raw, str):

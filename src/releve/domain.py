@@ -59,31 +59,6 @@ class CustomerResource(StrEnum):
     ADDRESSES = "addresses"
 
 
-class CacheResource(StrEnum):
-    """A MyElectricalData remote-cache resource that can be deleted."""
-
-    ALL = "all"
-    CONTRACTS = "contracts"
-    IDENTITY = "identity"
-    CONTACT = "contact"
-    ADDRESSES = "addresses"
-    DAILY_CONSUMPTION = "daily_consumption"
-    DAILY_PRODUCTION = "daily_production"
-    MAX_POWER = "daily_consumption_max_power"
-    CURVE_CONSUMPTION = "consumption_load_curve"
-    CURVE_PRODUCTION = "production_load_curve"
-
-    @property
-    def needs_dates(self) -> bool:
-        return self in (
-            CacheResource.DAILY_CONSUMPTION,
-            CacheResource.DAILY_PRODUCTION,
-            CacheResource.MAX_POWER,
-            CacheResource.CURVE_CONSUMPTION,
-            CacheResource.CURVE_PRODUCTION,
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class DailyEnergy:
     """Energy of one Paris civil day, in watt-hours, as published by Enedis."""

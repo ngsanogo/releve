@@ -10,6 +10,24 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
+### Removed
+- **Breaking:** the client of the historical gateway (`www.myelectricaldata.fr`,
+  *V1*). It served no Enedis data after 2026-11-25 and has closed: its address
+  now serves the current gateway's web pages, which no pass could read. A
+  configuration with `gateway.version: 1`, or with `gateway.base_url` set to
+  the old address, is refused at start with what to change: remove the key, and
+  set `gateway.token` to the client secret of an account on
+  `www.v2.myelectricaldata.fr`. `gateway.version: 2` is still accepted, and no
+  longer needed. The cache is untouched: nothing already read is lost.
+- **Breaking:** `releve purge-cache --resource <one resource>`, `--start` and
+  `--end`. The gateway deletes a usage point's whole remote cache and nothing
+  narrower: `releve purge-cache <PDL>` does that, and `--resource all` is still
+  accepted.
+
+### Changed
+- `releve check` prints the gateway's address without a version; `releve
+  status`, the web page and `/metrics` always show the account's shared budget.
+
 ## [0.6.1] - 2026-12-25
 
 ### Fixed

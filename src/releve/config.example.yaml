@@ -7,13 +7,11 @@
 gateway:
   token: ""                 # REQUIRED — your account's client secret, on
                             # https://www.v2.myelectricaldata.fr (Settings → API)
-  # version: 2              # 1: the historical gateway, end of life (no Enedis data
-                            # since 2026-11-25); its tokens are refused by version 2
-  # base_url: ""            # empty: the version's own address
+  # base_url: ""            # empty: the gateway's own address
   prefer_cache: true        # let the gateway serve what it holds (lighter on Enedis);
                             # a partially published load-curve day is asked without it
   daily_call_budget: 45     # local ceiling per usage point; the gateway allows 50 calls
-                            # a day past its cache (V2: per account), 1000 from it
+                            # a day past its cache, per account, and 1000 from it
   timeout_seconds: 30
 
 usage_points:
@@ -28,8 +26,8 @@ usage_points:
     identity: false         # account holder name (PII)
     contact: false          # phone / email (PII)
     addresses: false        # meter address
-    # offpeak_hours: "HC (22H00-6H00)"  # when the gateway has none (V2 often leaves
-                            # Enedis' comptage empty). Or set the schedule on the V2
+    # offpeak_hours: "HC (22H00-6H00)"  # when the gateway has none (it often leaves
+                            # Enedis' comptage empty). Or set the schedule on its
                             # dashboard; seasonal winter/summer JSON is accepted too.
 
 sync:

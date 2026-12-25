@@ -40,12 +40,13 @@ CONFIG_PATH_ENV = "RELEVE_CONFIG"
 # The DEFAULT of storage.path: lower precedence than the YAML file, unlike
 # RELEVE_STORAGE__PATH. The Docker image sets it.
 DEFAULT_DATABASE_ENV = "RELEVE_DEFAULT_DATABASE"
-# The gateway's limit: per usage point per day on V1; on V2, per account per day for the
-# calls that bypass its cache (those it serves from its cache may reach 1000).
+# The gateway's limit, per account and per UTC day, on the calls that go past its cache
+# (those it serves from its cache may reach 1000).
 GATEWAY_DAILY_QUOTA = 50
-# MyElectricalData's gateways. V1 serves no Enedis data since 2026-11-25 (end of life).
-GATEWAY_V1_URL = "https://www.myelectricaldata.fr"
-GATEWAY_V2_URL = "https://www.v2.myelectricaldata.fr/api"
+# MyElectricalData's gateway, and the address of the one before it (*V1*): closed, it
+# now serves this one's web pages, so a `base_url` left on it would only get those.
+GATEWAY_URL = "https://www.v2.myelectricaldata.fr/api"
+RETIRED_GATEWAY_URL = "https://www.myelectricaldata.fr"
 
 # Home Assistant's own rule for external statistic ids.
 _STATISTIC_ID = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_):(?!_)[\da-z_]+(?<!_)$")
@@ -78,28 +79,35 @@ class _Section(BaseModel):
 
 
 class GatewaySettings(_Section):
-    # 2: www.v2.myelectricaldata.fr, whose token is the account's client secret.
-    # 1: the historical gateway, end of life: it serves no Enedis data since 2026-11-25.
-    version: int = Field(default=2, ge=1, le=2)
-    token: SecretStr = SecretStr("")
-    base_url: str = ""  # empty: the version's own address
+    # The gateway's generation: only 2 is left. The key stays for the files that carry it.
+    version: int = 2
+    token: SecretStr = SecretStr("")  # the account's client secret
+    base_url: str = GATEWAY_URL  # empty: the gateway's own address
     prefer_cache: bool = True
     daily_call_budget: int = Field(default=45, ge=1, le=GATEWAY_DAILY_QUOTA)
     timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
+    @field_validator("version")
+    @classmethod
+    def _the_one_left(cls, value: int) -> int:
+        if value != 2:
+            raise ValueError(
+                "only 2 is left — the historical gateway (1) has closed: remove this key, and "
+                "set gateway.token to the client secret of an account on "
+                "www.v2.myelectricaldata.fr (Settings → API)"
+            )
+        return value
+
     @field_validator("base_url")
     @classmethod
     def _https_only(cls, value: str) -> str:
-        if value and not value.startswith("https://"):
+        if not value:
+            return GATEWAY_URL
+        if not value.startswith("https://"):
             raise ValueError("must start with https:// — the token travels in a request header")
+        if value.rstrip("/") == RETIRED_GATEWAY_URL:
+            raise ValueError("the historical gateway's address, which has closed: remove this key")
         return value.rstrip("/")
-
-    @model_validator(mode="after")
-    def _version_address(self) -> Self:
-        if not self.base_url:
-            address = GATEWAY_V1_URL if self.version == 1 else GATEWAY_V2_URL
-            object.__setattr__(self, "base_url", address)  # frozen: set once, while validating
-        return self
 
 
 class UsagePointSettings(_Section):
@@ -116,9 +124,9 @@ class UsagePointSettings(_Section):
     identity: bool = False
     contact: bool = False
     addresses: bool = False
-    # Optional off-peak schedule when the gateway has none (V2's Enedis contract
+    # Optional off-peak schedule when the gateway has none (its Enedis contract
     # often leaves `comptage` empty). Enedis notation, e.g. "HC (22H00-6H00)", or
-    # the V2 JSON shape with seasonal winter/summer ranges.
+    # the gateway's JSON shape with seasonal winter/summer ranges.
     offpeak_hours: str | None = None
 
     @field_validator("id", mode="before")
@@ -147,7 +155,7 @@ class UsagePointSettings(_Section):
         if OffpeakHours.parse(value) is None:
             raise ValueError(
                 'unreadable off-peak schedule — use Enedis notation "HC (22H00-6H00)" '
-                "or a V2 JSON schedule with ranges / seasons"
+                "or the gateway's JSON schedule with ranges / seasons"
             )
         return value.strip()
 

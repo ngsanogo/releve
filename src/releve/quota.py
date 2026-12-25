@@ -13,9 +13,9 @@ throttling. The governor guarantees, across restarts and across processes:
   in between: retry loops are structurally impossible.
 
 Calls are counted per *bucket*: the usage point id, or `rte` for Tempo and
-Ecowatt, which belong to no usage point. On the V2 gateway the 50 daily calls
-past its cache are per account: such a call also counts in the `account`
-bucket, which every usage point and Ecowatt share.
+Ecowatt, which belong to no usage point. The gateway's 50 daily calls past its
+cache are per account: such a call also counts in the `account` bucket, which
+every usage point and Ecowatt share.
 """
 
 from __future__ import annotations

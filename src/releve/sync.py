@@ -471,7 +471,7 @@ def sync_dataset(
         newest = max(delivered | ({newest} if newest else set()), default=None)
         gaps = settled_gaps(asked, delivered, today, newest)
         store.add_confirmed_gaps(usage_point, dataset, gaps)
-        # An empty success owes those days as much as a 404 (the V2 gateway answers so).
+        # An empty success owes those days as much as a 404 (daily data is answered so).
         owed.extend(
             day
             for day in asked

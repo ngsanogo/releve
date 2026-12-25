@@ -340,7 +340,7 @@ class Store:
 
         Recording BEFORE the call is sent means a crash or a transport failure
         still counts: the conservative reading of an ambiguous situation. A call
-        that also counts in a `shared` bucket (the V2 gateway's per-account quota)
+        that also counts in a `shared` bucket (the gateway's per-account quota)
         is checked and recorded in both, or in neither.
         """
         buckets = [bucket] if shared is None else [bucket, shared]
@@ -625,9 +625,9 @@ class Store:
     def upsert_contract(self, contract: Contract, *, at: datetime) -> None:
         """Store a contract; a term the answer lacks keeps its known value.
 
-        V2 answers no off-peak hours (its `comptage` is empty), status or meter
-        type where V1 did: a poorer answer never erases them — the off-peak hours
-        split the load curve into peak and off-peak energy.
+        The gateway answers no off-peak hours (its `comptage` is empty), status or
+        meter type, which the historical one did: a poorer answer never erases
+        them — the off-peak hours split the load curve into peak and off-peak energy.
         """
         with self._write() as conn:
             conn.execute(
