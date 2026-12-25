@@ -10,18 +10,7 @@ container images keep the licence their label names.
 
 ## [Unreleased]
 
-### Fixed
-- A load curve turned on at Enedis within the last week, and the daily data of
-  a meter activated within the year when `contract: false` hides the
-  activation, are read from their first day. Enedis refuses the newest window
-  whole, as it starts before that day, and no later day was there to search
-  it from: every pass failed (`Enedis refused the window`) and brought
-  nothing — for up to a week for the load curve, and for the daily data
-  until the meter was older than the history window.
-  The window's newest day is now asked alone; once it has come, the search by
-  halves finds the first day, and the days before it are confirmed gaps at
-  once. A dataset Enedis holds nothing of is still reported at every pass, at
-  the cost of that one more call.
+## [0.7.0] - 2026-12-25
 
 ### Removed
 - **Breaking:** the client of the historical gateway (`www.myelectricaldata.fr`,
@@ -36,7 +25,6 @@ container images keep the licence their label names.
   `--end`. The gateway deletes a usage point's whole remote cache and nothing
   narrower: `releve purge-cache <PDL>` does that, and `--resource all` is still
   accepted.
-
 - **Breaking:** what the historical gateway alone told about a consent — its
   end date, its own count of calls and quota, a ban. The gateway tells whether
   its account may read the usage point and nothing more, so these were empty
@@ -57,6 +45,19 @@ container images keep the licence their label names.
   status`, the web page and `/metrics` always show the account's shared budget.
 - `releve status` and a usage point's page say why a consent is invalid, in
   place of an expiry that was always empty.
+
+### Fixed
+- A load curve turned on at Enedis within the last week, and the daily data of
+  a meter activated within the year when `contract: false` hides the
+  activation, are read from their first day. Enedis refuses the newest window
+  whole, as it starts before that day, and no later day was there to search
+  it from: every pass failed (`Enedis refused the window`) and brought
+  nothing — for up to a week for the load curve, and for the daily data
+  until the meter was older than the history window. The window's newest day
+  is now asked alone; once it has come, the search by halves finds the first
+  day, and the days before it are confirmed gaps at once. A dataset Enedis
+  holds nothing of is still reported at every pass, at the cost of that one
+  more call.
 
 ## [0.6.1] - 2026-12-25
 
@@ -456,7 +457,8 @@ First release.
 - One-way import of databases in the earlier SQLAlchemy layout, with a backup.
 - Container image for amd64 and arm64.
 
-[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/ngsanogo/releve/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ngsanogo/releve/releases/tag/v0.7.0
 [0.6.1]: https://github.com/ngsanogo/releve/releases/tag/v0.6.1
 [0.6.0]: https://github.com/ngsanogo/releve/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ngsanogo/releve/releases/tag/v0.5.3
